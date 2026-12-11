@@ -2,8 +2,24 @@
 
 import { createClient as createServerClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { computeStreaksFromDates, getISTDateString, getISTTodayAndYesterday } from "@/lib/logiclab/streak"
+import { computeStreaksFromDates, getISTTodayAndYesterday, shiftISTDateStr } from "@/lib/logiclab/streak"
 import { unstable_cache } from "next/cache"
+
+async function fetchAllActivityRows<T = any>(
+  buildQuery: (from: number, to: number) => Promise<{ data: T[] | null; error: any }>
+): Promise<T[]> {
+  const pageSize = 1000
+  const all: T[] = []
+  let from = 0
+  while (true) {
+    const { data, error } = await buildQuery(from, from + pageSize - 1)
+    if (error || !data || data.length === 0) break
+    all.push(...data)
+    if (data.length < pageSize) break
+    from += pageSize
+  }
+  return all
+}
 
 export interface LeaderboardEntry {
   id: string
@@ -147,32 +163,27 @@ async function _leaderboardQuery(instituteId: string, page: number): Promise<{ d
   if (userIds.length > 0) {
     const adminSupabase = createAdminClient() as any
     const { todayStr, yesterdayStr } = getISTTodayAndYesterday()
+    const streakCutoff = shiftISTDateStr(todayStr, -400)
 
     const [
       { data: academicData },
-      { data: regSubs },
-      { data: dailySubs },
-      { data: overrides },
+      activityRows,
       { data: userBadgesData },
     ] = await Promise.all([
       supabase
         .from('candidate_academic_details')
         .select('profile_id, passout_year, course:institute_courses(course_name)')
         .in('profile_id', userIds),
-      adminSupabase
-        .from('logiclab_problem_submissions')
-        .select('user_id, created_at')
-        .in('user_id', userIds)
-        .range(0, 4999),
-      adminSupabase
-        .from('logiclab_daily_challenge_submissions')
-        .select('user_id, created_at')
-        .in('user_id', userIds)
-        .range(0, 4999),
-      adminSupabase
-        .from('user_streak_overrides')
-        .select('user_id, activity_date')
-        .in('user_id', userIds),
+      fetchAllActivityRows((from, to) =>
+        adminSupabase
+          .from('logiclab_daily_challenge_user_activity')
+          .select('user_id, activity_date, submission_count')
+          .in('user_id', userIds)
+          .gte('activity_date', streakCutoff)
+          .gt('submission_count', 0)
+          .order('activity_date', { ascending: false })
+          .range(from, to)
+      ),
       supabase
         .from('user_badges')
         .select('user_id, earned_at, logiclab_badges(id, name, icon_name)')
@@ -197,18 +208,13 @@ async function _leaderboardQuery(instituteId: string, page: number): Promise<{ d
       }
     }
 
-    // Recompute live IST current_streak for ranked users
+    // Recompute live IST current_streak for ranked users from the unified IST activity view
     const datesByUser = new Map<string, Set<string>>()
-    const addDate = (uid: string, dStr: string) => {
-      let s = datesByUser.get(uid)
-      if (!s) { s = new Set<string>(); datesByUser.set(uid, s) }
-      s.add(dStr)
-    }
-    for (const r of [...(regSubs || []), ...(dailySubs || [])]) {
-      if (r.user_id && r.created_at) addDate(r.user_id, getISTDateString(r.created_at))
-    }
-    for (const o of overrides || []) {
-      if (o.user_id && o.activity_date) addDate(o.user_id, String(o.activity_date).slice(0, 10))
+    for (const row of activityRows) {
+      if (!row.user_id || !row.activity_date) continue
+      let s = datesByUser.get(row.user_id)
+      if (!s) { s = new Set<string>(); datesByUser.set(row.user_id, s) }
+      s.add(String(row.activity_date).slice(0, 10))
     }
     const dbLastSolveMap = new Map<string, string | null>(
       (statsData || []).map((row: any) => [row.user_id, row.last_solve_date ?? null])

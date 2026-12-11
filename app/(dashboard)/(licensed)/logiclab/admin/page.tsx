@@ -6,6 +6,7 @@ import { computeStreaksFromDates, getISTDateString, getISTTodayAndYesterday } fr
 import { buildStorageUrl } from "@/lib/storage"
 import { redirect } from "next/navigation"
 import { AdminDashboardClient } from "../_components/AdminDashboardClient"
+import type { AdminTabKey } from "../_components/AdminTabSkeletons"
 
 export const metadata = {
   title: "Admin Center — LogicLab",
@@ -30,7 +31,17 @@ async function fetchAllRows<T = any>(
   return all
 }
 
-export default async function AdminPage() {
+const VALID_TABS = new Set<AdminTabKey>(["overview", "problems", "students", "daily", "create"])
+
+export default async function AdminPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string }>
+}) {
+  const resolvedSearchParams = await searchParams
+  const rawTab = resolvedSearchParams?.tab
+  const initialTab: AdminTabKey =
+    rawTab && VALID_TABS.has(rawTab as AdminTabKey) ? (rawTab as AdminTabKey) : "overview"
   const profile = await getUserProfile()
   if (!profile) redirect("/auth/login")
 
@@ -464,6 +475,7 @@ export default async function AdminPage() {
       students={students}
       dailyChallenges={dailyChallenges}
       dailyChallengeTopSolvers={dailyChallengeTopSolvers}
+      initialTab={initialTab}
     />
   )
 }

@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
-import { computeStreaksFromDates, getUTCTodayAndYesterday, shiftISTDateStr } from "@/lib/logiclab/streak";
+import { computeStreaksFromDates, getISTDateString, getISTTodayAndYesterday, shiftISTDateStr } from "@/lib/logiclab/streak";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -134,8 +134,8 @@ export async function fetchCandidateDashboardData(
             activeDates.add(cell.date);
           }
         }
-        const utcRef = getUTCTodayAndYesterday();
-        const rpcToday = typeof (rpcData as any).todayStr === "string" ? (rpcData as any).todayStr : utcRef.todayStr;
+        const istRef = getISTTodayAndYesterday();
+        const rpcToday = typeof (rpcData as any).todayStr === "string" ? (rpcData as any).todayStr : istRef.todayStr;
         const rpcYesterday = shiftISTDateStr(rpcToday, -1);
         const { currentStreak: liveCurrent, maxStreak: liveMax } = computeStreaksFromDates(
           activeDates,
@@ -159,13 +159,8 @@ export async function fetchCandidateDashboardData(
 
   // ── Fallback Path: Client-Side Multi-Query Waterfall ──
   const today = new Date();
-  const todayStr = today.toISOString().split("T")[0];
-
-  const yesterdayDate = new Date(today.getTime() - 24 * 60 * 60 * 1000);
-  const yesterdayStr = yesterdayDate.toISOString().split("T")[0];
-
-  const cutOffDate20Weeks = new Date(today.getTime() - 140 * 24 * 60 * 60 * 1000);
-  const cutOffStr20Weeks = cutOffDate20Weeks.toISOString().split("T")[0];
+  const { todayStr, yesterdayStr } = getISTTodayAndYesterday();
+  const cutOffStr20Weeks = shiftISTDateStr(todayStr, -140);
 
   // ── Phase 1: Fire all independent queries concurrently in parallel ──
   const [
@@ -272,49 +267,11 @@ export async function fetchCandidateDashboardData(
     allActiveDates.set(row.activity_date, { solved: !!row.solved });
   }
 
-  const sortedDates = Array.from(allActiveDates.keys()).sort((a, b) => b.localeCompare(a));
-
-  let currentStreak = 0;
-  let maxStreak = 0;
-
-  const hasActiveStreak = allActiveDates.has(todayStr) || allActiveDates.has(yesterdayStr);
-
-  if (sortedDates.length > 0) {
-    const ascDates = [...sortedDates].reverse();
-    let prevDate: Date | null = null;
-    let tempStreak = 0;
-
-    for (const dStr of ascDates) {
-      const currentDate = new Date(dStr);
-      if (!prevDate) {
-        tempStreak = 1;
-      } else {
-        const diffTime = Math.abs(currentDate.getTime() - prevDate.getTime());
-        const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
-        if (diffDays <= 1) {
-          tempStreak++;
-        } else {
-          if (tempStreak > maxStreak) maxStreak = tempStreak;
-          tempStreak = 1;
-        }
-      }
-      prevDate = currentDate;
-    }
-    if (tempStreak > maxStreak) maxStreak = tempStreak;
-
-    if (hasActiveStreak) {
-      const checkDate = allActiveDates.has(todayStr) ? new Date(today) : new Date(yesterdayDate);
-      let checkStr = checkDate.toISOString().split("T")[0];
-
-      while (allActiveDates.has(checkStr)) {
-        currentStreak++;
-        checkDate.setUTCDate(checkDate.getUTCDate() - 1);
-        checkStr = checkDate.toISOString().split("T")[0];
-      }
-    }
-  }
-
-  if (currentStreak > maxStreak) maxStreak = currentStreak;
+  let { currentStreak, maxStreak } = computeStreaksFromDates(
+    new Set(allActiveDates.keys()),
+    todayStr,
+    yesterdayStr
+  );
 
   // Harmonize with canonical database streak stats only if last_solve_date is active
   const dbStats = userStatsRes?.data;
@@ -360,13 +317,13 @@ export async function fetchCandidateDashboardData(
   const daysToGenerate = 140; // 20 weeks * 7 days
   for (let i = daysToGenerate - 1; i >= 0; i--) {
     const d = new Date(today.getTime() - i * 24 * 60 * 60 * 1000);
-    const dateStr = d.toISOString().split("T")[0];
+    const dateStr = getISTDateString(d);
     const activity = uniqueDatesWithStatus.get(dateStr);
     activityCalendar.push({
       date: dateStr,
       count: activity?.count || 0,
       status: activity?.solved ? "solved" : activity?.attempted ? "attempted" : "none",
-      dayOfWeek: d.getUTCDay(),
+      dayOfWeek: new Date(d.getTime() + 5.5 * 60 * 60 * 1000).getUTCDay(),
       easySolved: activity?.easy_solved || 0,
       mediumSolved: activity?.medium_solved || 0,
       hardSolved: activity?.hard_solved || 0,

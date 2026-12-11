@@ -160,10 +160,10 @@ export function AdminDailyChallengesTab({
   }, [sortedChallenges, page, pageSize])
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:items-stretch">
       {/* Left: Daily Challenges History Table */}
-      <div className="lg:col-span-8">
-        <Card className="py-0 shadow-none overflow-hidden">
+      <div className="lg:col-span-8 flex flex-col">
+        <Card className="py-0 shadow-none overflow-hidden flex-1 flex flex-col">
           <CardHeader className="px-5 py-4 border-b">
             <CardTitle className="text-sm font-semibold">Daily Challenges</CardTitle>
             <CardDescription className="text-xs">
@@ -171,7 +171,7 @@ export function AdminDailyChallengesTab({
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="p-0">
+          <CardContent className="p-0 flex-1 flex flex-col">
             {sortedChallenges.length === 0 ? (
               <Empty className="py-16 border-0">
                 <EmptyHeader>
@@ -236,15 +236,16 @@ export function AdminDailyChallengesTab({
               }}
               itemName="challenges"
               pageSizeOptions={[10, 20, 50]}
+              className="mt-auto"
             />
           )}
         </Card>
       </div>
 
       {/* Right: Read-only Calendar + Current Streaks */}
-      <div className="lg:col-span-4 space-y-4">
+      <div className="lg:col-span-4 flex flex-col gap-4">
         <CalendarCard challenges={challenges} />
-        <TopStreaksCard items={topSolvers} limit={5} />
+        <TopStreaksCard items={topSolvers} limit={6} className="flex-1" />
       </div>
     </div>
   )

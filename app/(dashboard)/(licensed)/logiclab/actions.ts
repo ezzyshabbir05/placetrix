@@ -598,7 +598,22 @@ export async function deleteProblemAction(problemId: string) {
 
   const supabase = createAdminClient() as any;
 
+  // Collect affected users before cascading cleanup so solved counts & streaks stay synced
+  const [{ data: solvedUsers }, { data: subUsers }, { data: dailyUsers }] = await Promise.all([
+    supabase.from("logiclab_user_solved_problems").select("user_id").eq("problem_id", problemId),
+    supabase.from("logiclab_problem_submissions").select("user_id").eq("problem_id", problemId),
+    supabase.from("logiclab_daily_challenge_submissions").select("user_id").eq("problem_id", problemId),
+  ]);
+  const affectedUserIds = Array.from(
+    new Set(
+      [...(solvedUsers || []), ...(subUsers || []), ...(dailyUsers || [])]
+        .map((r: any) => r?.user_id)
+        .filter(Boolean)
+    )
+  ) as string[];
+
   // Clean up dependent records before deleting the problem
+  await supabase.from("logiclab_daily_challenge_submissions").delete().eq("problem_id", problemId);
   await supabase.from("logiclab_daily_challenges").delete().eq("problem_id", problemId);
   await supabase.from("logiclab_problem_submissions").delete().eq("problem_id", problemId);
   await supabase.from("logiclab_user_solved_problems").delete().eq("problem_id", problemId);
@@ -609,6 +624,15 @@ export async function deleteProblemAction(problemId: string) {
     .eq("id", problemId);
 
   if (error) throw new Error(error.message);
+
+  // Reconcile stats, streaks, and badges for every student who interacted with the deleted problem
+  if (affectedUserIds.length > 0) {
+    await Promise.all(
+      affectedUserIds.map((uid) =>
+        supabase.rpc("reconcile_logiclab_user_stats", { p_user_id: uid })
+      )
+    );
+  }
 
   const { revalidatePath, revalidateTag } = await import("next/cache");
   try {
@@ -1270,6 +1294,24 @@ export async function submitCodeAction(body: {
     failed_test_case_info: firstFailedResult,
   }).select("id, created_at").single();
 
+  let newlyUnlockedBadges: any[] = [];
+  if (isAccepted) {
+    try {
+      const tenSecAgo = new Date(Date.now() - 10000).toISOString();
+      const { data: recentBadges } = await supabase
+        .from("user_badges")
+        .select("badge_id, earned_at, logiclab_badges ( id, name, description, icon_name, badge_category )")
+        .eq("user_id", user_id)
+        .gte("earned_at", tenSecAgo);
+
+      if (recentBadges && recentBadges.length > 0) {
+        newlyUnlockedBadges = recentBadges
+          .map((b: any) => b.logiclab_badges)
+          .filter(Boolean);
+      }
+    } catch {}
+  }
+
   const { revalidatePath: revPath } = await import("next/cache");
   try {
     revPath(`/logiclab/problems/${problem_id}`);
@@ -1288,6 +1330,7 @@ export async function submitCodeAction(body: {
     memory: maxMemory,
     first_failed: firstFailedResult,
     cases: testResults,
+    newly_unlocked_badges: newlyUnlockedBadges,
   };
 }
 

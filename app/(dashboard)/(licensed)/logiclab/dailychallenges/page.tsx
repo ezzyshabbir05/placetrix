@@ -3,11 +3,27 @@ import { getUserProfile } from "@/lib/supabase/profile"
 import { redirect } from "next/navigation"
 import { DailyChallengesHistoryClient } from "../_components/DailyChallengesHistoryClient"
 import { getCachedPotd, fetchDailyChallengesInfinite } from "../actions"
-import { computeStreaksFromDates, getISTDateString, getISTTodayAndYesterday } from "@/lib/logiclab/streak"
+import { computeStreaksFromDates, getISTDateString, getISTTodayAndYesterday, shiftISTDateStr } from "@/lib/logiclab/streak"
 
 export const metadata = {
   title: "Daily Challenges — LogicLab",
   description: "Track your daily challenge progress and revisit past coding challenges.",
+}
+
+async function fetchAllWindowRows<T = any>(
+  buildQuery: (from: number, to: number) => Promise<{ data: T[] | null; error: any }>
+): Promise<T[]> {
+  const pageSize = 1000
+  const all: T[] = []
+  let from = 0
+  while (true) {
+    const { data, error } = await buildQuery(from, from + pageSize - 1)
+    if (error || !data || data.length === 0) break
+    all.push(...data)
+    if (data.length < pageSize) break
+    from += pageSize
+  }
+  return all
 }
 
 export default async function DailyChallengesPage() {
@@ -20,15 +36,12 @@ export default async function DailyChallengesPage() {
 
   const supabase = (await createServerClient()) as any
 
-  // UTC calendar dates — consistent with POTD date column (global UTC key)
+  // IST calendar dates — aligned with midnight IST POTD cron (18:30 UTC / 00:00 IST)
   const utcNow = new Date()
-  const todayStr = utcNow.toISOString().split("T")[0]
-  const yesterdayDate = new Date(utcNow.getTime() - 24 * 60 * 60 * 1000)
-  const yesterdayStr = yesterdayDate.toISOString().split("T")[0]
+  const { todayStr, yesterdayStr } = getISTTodayAndYesterday()
 
-  // Heatmap cut-off date (last 20 weeks = 140 days)
-  const cutOffDate20Weeks = new Date(utcNow.getTime() - 140 * 24 * 60 * 60 * 1000)
-  const cutOffStr20Weeks = cutOffDate20Weeks.toISOString().split("T")[0]
+  // Heatmap cut-off date (last 20 weeks = 140 days in IST)
+  const cutOffStr20Weeks = shiftISTDateStr(todayStr, -140)
 
   // ── Fetch today's POTD ──
   const { data: potdRow } = await supabase
@@ -90,16 +103,26 @@ export default async function DailyChallengesPage() {
     todayStr,
   })
 
-  // ── Activity heatmap data (20 weeks) & User Streak Stats ──
-  const [{ data: regSubs }, { data: dailySubs }, { data: userStats }] = await Promise.all([
-    (supabase as any).from('logiclab_problem_submissions')
-      .select('created_at, status, logiclab_problems!inner(difficulty)')
-      .eq('user_id', profile.id)
-      .gte('created_at', cutOffStr20Weeks),
-    (supabase as any).from('logiclab_daily_challenge_submissions')
-      .select('created_at, status, logiclab_problems!inner(difficulty)')
-      .eq('user_id', profile.id)
-      .gte('created_at', cutOffStr20Weeks),
+  // ── Activity heatmap data (20 weeks) & User Streak Stats (paginated past 1,000-row cap) ──
+  const [regSubs, dailySubs, { data: userStats }] = await Promise.all([
+    fetchAllWindowRows((from, to) =>
+      supabase
+        .from('logiclab_problem_submissions')
+        .select('created_at, status, logiclab_problems!inner(difficulty)')
+        .eq('user_id', profile.id)
+        .gte('created_at', cutOffStr20Weeks)
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    ),
+    fetchAllWindowRows((from, to) =>
+      supabase
+        .from('logiclab_daily_challenge_submissions')
+        .select('created_at, status, logiclab_problems!inner(difficulty)')
+        .eq('user_id', profile.id)
+        .gte('created_at', cutOffStr20Weeks)
+        .order('created_at', { ascending: false })
+        .range(from, to)
+    ),
     (supabase as any).from('logiclab_user_stats')
       .select('potd_streak, longest_streak, last_potd_date')
       .eq('user_id', profile.id)

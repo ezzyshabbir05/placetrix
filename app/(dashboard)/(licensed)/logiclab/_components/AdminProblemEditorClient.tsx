@@ -37,10 +37,12 @@ import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
 const Editor = dynamic(() => import("@monaco-editor/react"), {
   ssr: false,
+  loading: () => <Skeleton className="h-full min-h-[360px] w-full rounded-none" />,
 })
 
 const LANGUAGES = [
@@ -638,9 +640,9 @@ export function AdminProblemEditorClient({
 
       {/* Mode Content */}
       {activeTab === "single" ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:items-stretch">
           {/* Left Column: Details & Test Cases */}
-          <div className="lg:col-span-6 space-y-6">
+          <div className="lg:col-span-6 flex flex-col gap-6">
             <Card className="shadow-none">
               <CardHeader className="pb-4">
                 <CardTitle className="text-sm font-semibold">Problem Details</CardTitle>
@@ -722,7 +724,7 @@ export function AdminProblemEditorClient({
               </CardContent>
             </Card>
 
-            <Card className="shadow-none">
+            <Card className="shadow-none flex-1 flex flex-col">
               <CardHeader className="pb-4 flex flex-row items-center justify-between space-y-0">
                 <div>
                   <CardTitle className="text-sm font-semibold">Test Cases ({testCases.length})</CardTitle>
@@ -732,7 +734,7 @@ export function AdminProblemEditorClient({
                   <Plus className="size-3.5" /> Add Case
                 </Button>
               </CardHeader>
-              <CardContent className="space-y-3 max-h-[420px] overflow-y-auto">
+              <CardContent className="space-y-3 flex-1 max-h-[460px] overflow-y-auto">
                 {testCases.map((tc, idx) => (
                   <div key={idx} className="rounded-lg border p-3.5 space-y-3 bg-muted/20">
                     <div className="flex items-center justify-between">
@@ -790,8 +792,8 @@ export function AdminProblemEditorClient({
           </div>
 
           {/* Right Column: Starter & Driver Code */}
-          <div className="lg:col-span-6 space-y-4">
-            <Card className="shadow-none">
+          <div className="lg:col-span-6 flex flex-col">
+            <Card className="shadow-none flex-1 flex flex-col">
               <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
                 <div>
                   <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
@@ -802,7 +804,7 @@ export function AdminProblemEditorClient({
                 </div>
               </CardHeader>
 
-              <CardContent className="space-y-4">
+              <CardContent className="space-y-4 flex-1 flex flex-col">
                 {/* Language & Editor Mode Tabs */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Tabs value={activeLang} onValueChange={setActiveLang}>
@@ -824,29 +826,31 @@ export function AdminProblemEditorClient({
                 </div>
 
                 {/* Single clean Monaco Editor */}
-                <div className="rounded-lg border overflow-hidden h-[360px] bg-background">
-                  <Editor
-                    height="100%"
-                    language={activeLangMeta?.value || "python"}
-                    value={editorMode === "boilerplate" ? (boilerplates[activeLang] || "") : (driverCodes[activeLang] || "")}
-                    onChange={(v) => {
-                      if (editorMode === "boilerplate") {
-                        setBoilerplates({ ...boilerplates, [activeLang]: v || "" })
-                      } else {
-                        setDriverCodes({ ...driverCodes, [activeLang]: v || "" })
-                      }
-                    }}
-                    theme={monacoTheme}
-                    options={{
-                      fontSize: 12,
-                      minimap: { enabled: false },
-                      scrollBeyondLastLine: false,
-                      wordWrap: "on",
-                      automaticLayout: true,
-                      padding: { top: 10, bottom: 10 },
-                      lineNumbersMinChars: 3,
-                    }}
-                  />
+                <div className="relative flex-1 min-h-[360px] rounded-lg border overflow-hidden bg-background">
+                  <div className="absolute inset-0">
+                    <Editor
+                      height="100%"
+                      language={activeLangMeta?.value || "python"}
+                      value={editorMode === "boilerplate" ? (boilerplates[activeLang] || "") : (driverCodes[activeLang] || "")}
+                      onChange={(v) => {
+                        if (editorMode === "boilerplate") {
+                          setBoilerplates({ ...boilerplates, [activeLang]: v || "" })
+                        } else {
+                          setDriverCodes({ ...driverCodes, [activeLang]: v || "" })
+                        }
+                      }}
+                      theme={monacoTheme}
+                      options={{
+                        fontSize: 12,
+                        minimap: { enabled: false },
+                        scrollBeyondLastLine: false,
+                        wordWrap: "on",
+                        automaticLayout: true,
+                        padding: { top: 10, bottom: 10 },
+                        lineNumbersMinChars: 3,
+                      }}
+                    />
+                  </div>
                 </div>
 
                 {/* Optional Collapsible Signature Generator */}
@@ -932,10 +936,10 @@ export function AdminProblemEditorClient({
         </div>
       ) : (
         /* BULK IMPORT */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 space-y-6">
-            <Card className="shadow-none">
-              <CardContent className="p-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:items-stretch">
+          <div className="lg:col-span-7 flex flex-col gap-6">
+            <Card className={cn("shadow-none flex flex-col", parsedProblems.length === 0 && "flex-1")}>
+              <CardContent className="p-6 flex-1 flex flex-col">
                 <div
                   onDragEnter={handleDrag}
                   onDragOver={handleDrag}
@@ -943,7 +947,7 @@ export function AdminProblemEditorClient({
                   onDrop={handleDrop}
                   onClick={() => fileInputRef.current?.click()}
                   className={cn(
-                    "border-2 border-dashed rounded-xl p-10 flex flex-col items-center justify-center gap-3 transition-colors cursor-pointer text-center",
+                    "border-2 border-dashed rounded-xl p-10 flex-1 min-h-[240px] flex flex-col items-center justify-center gap-3 transition-colors cursor-pointer text-center",
                     dragActive ? "border-primary bg-primary/5" : "border-border hover:bg-muted/30"
                   )}
                 >
@@ -970,7 +974,7 @@ export function AdminProblemEditorClient({
             </Card>
 
             {parsedProblems.length > 0 && (
-              <Card className="py-0 shadow-none overflow-hidden">
+              <Card className="py-0 shadow-none overflow-hidden flex-1 flex flex-col">
                 <CardHeader className="p-4 border-b flex flex-row items-center justify-between space-y-0">
                   <div className="flex items-center gap-2">
                     <FileText className="size-4 text-muted-foreground" />
@@ -1029,8 +1033,8 @@ export function AdminProblemEditorClient({
           </div>
 
           {/* Right: Format Guide */}
-          <div className="lg:col-span-5">
-            <Card className="shadow-none">
+          <div className="lg:col-span-5 flex flex-col">
+            <Card className="shadow-none flex-1 flex flex-col">
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-semibold">Format Reference</CardTitle>
                 <CardDescription className="text-xs">Copy a starter template to structure your import file.</CardDescription>

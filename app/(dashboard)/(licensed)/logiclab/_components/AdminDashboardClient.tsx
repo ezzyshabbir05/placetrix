@@ -1,7 +1,7 @@
 "use client"
 
 import { deleteProblemAction, seedProblemsAction } from "../actions"
-import React, { useState, useCallback, useMemo, useEffect } from "react"
+import React, { useState, useCallback, useMemo, useEffect, useTransition, Suspense, lazy } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { startNavigationProgress } from "@/components/ui/navigation-progress"
@@ -24,10 +24,27 @@ import {
   ArrowRight,
 } from "lucide-react"
 import { toast } from "sonner"
-import { AdminProblemEditorClient } from "./AdminProblemEditorClient"
-import { AdminStudentsTab, type StudentAdminRow } from "./AdminStudentsTab"
-import { AdminDailyChallengesTab, type DailyChallenge, type DailyChallengeTopSolver } from "./AdminDailyChallengesTab"
+import type { StudentAdminRow } from "./AdminStudentsTab"
+import type { DailyChallenge, DailyChallengeTopSolver } from "./AdminDailyChallengesTab"
 import { TablePaginationBar } from "./TablePaginationBar"
+import {
+  OverviewTabSkeleton,
+  ProblemsTabSkeleton,
+  StudentsTabSkeleton,
+  DailyChallengesTabSkeleton,
+  CreateImportTabSkeleton,
+  type AdminTabKey,
+} from "./AdminTabSkeletons"
+
+const AdminStudentsTab = lazy(() =>
+  import("./AdminStudentsTab").then((m) => ({ default: m.AdminStudentsTab }))
+)
+const AdminDailyChallengesTab = lazy(() =>
+  import("./AdminDailyChallengesTab").then((m) => ({ default: m.AdminDailyChallengesTab }))
+)
+const AdminProblemEditorClient = lazy(() =>
+  import("./AdminProblemEditorClient").then((m) => ({ default: m.AdminProblemEditorClient }))
+)
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -155,6 +172,7 @@ export function AdminDashboardClient({
   students,
   dailyChallenges,
   dailyChallengeTopSolvers,
+  initialTab = "overview",
 }: {
   problems: Problem[]
   analytics: AnalyticsData
@@ -162,9 +180,11 @@ export function AdminDashboardClient({
   students: StudentAdminRow[]
   dailyChallenges: DailyChallenge[]
   dailyChallengeTopSolvers: DailyChallengeTopSolver[]
+  initialTab?: AdminTabKey
 }) {
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<"overview" | "problems" | "students" | "daily" | "create">("overview")
+  const [activeTab, setActiveTab] = useState<AdminTabKey>(initialTab)
+  const [isRefreshing, startRefreshTransition] = useTransition()
   const [localProblems, setLocalProblems] = useState<Problem[]>(initialProblems)
 
   useEffect(() => {
@@ -191,7 +211,9 @@ export function AdminDashboardClient({
       const problems = await fileRes.json()
       const result = await seedProblemsAction(problems)
       toast.success(`Seeded ${result.inserted} problems!`, { id: tId })
-      router.refresh()
+      startRefreshTransition(() => {
+        router.refresh()
+      })
     } catch (err: any) {
       toast.error(err.message || "Failed to seed problems", { id: tId })
     } finally {
@@ -208,7 +230,9 @@ export function AdminDashboardClient({
       toast.success("Problem deleted", { id: tId })
       setLocalProblems((prev) => prev.filter((p) => p.id !== deletingProblemId))
       setDeletingProblemId(null)
-      router.refresh()
+      startRefreshTransition(() => {
+        router.refresh()
+      })
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete problem.", { id: tId })
     } finally {
@@ -263,9 +287,18 @@ export function AdminDashboardClient({
       [...students]
         .filter((s) => s.solved_count > 0)
         .sort((a, b) => b.solved_count - a.solved_count || b.total_points - a.total_points)
-        .slice(0, 6),
+        .slice(0, 7),
     [students]
   )
+
+  const handleTabChange = useCallback((value: string) => {
+    const nextTab = value as AdminTabKey
+    setActiveTab(nextTab)
+    if (typeof window !== "undefined") {
+      const url = nextTab === "overview" ? "/logiclab/admin" : `/logiclab/admin?tab=${nextTab}`
+      window.history.replaceState(null, "", url)
+    }
+  }, [])
 
   const getInitials = (name: string) =>
     name
@@ -286,7 +319,7 @@ export function AdminDashboardClient({
 
   return (
     <div className="flex flex-col gap-6 px-4 py-6 md:px-8 md:py-8 w-full">
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full space-y-6">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full space-y-6">
         {/* Top Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b pb-4">
           <div>
@@ -309,13 +342,17 @@ export function AdminDashboardClient({
 
         {/* ── TAB 1: OVERVIEW ── */}
         <TabsContent value="overview" className="mt-0 space-y-6">
-          {isEmpty && (
-            <OnboardingBanner
-              onImport={() => setActiveTab("create")}
-              onSeed={handleQuickSeed}
-              isSeeding={isSeeding}
-            />
-          )}
+          {isSeeding || isRefreshing ? (
+            <OverviewTabSkeleton />
+          ) : (
+            <>
+              {isEmpty && (
+                <OnboardingBanner
+                  onImport={() => handleTabChange("create")}
+                  onSeed={handleQuickSeed}
+                  isSeeding={isSeeding}
+                />
+              )}
 
           {/* 4 Balanced KPI Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -372,11 +409,11 @@ export function AdminDashboardClient({
             </Card>
           </div>
 
-          {/* 2-Column Redesigned Overview Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* 2-Column Redesigned Overview Grid (Equal-height aligned) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:items-stretch">
             {/* Left: Top Performers (by Problems Solved) */}
-            <div className="lg:col-span-5">
-              <Card className="shadow-none flex flex-col">
+            <div className="lg:col-span-5 flex flex-col">
+              <Card className="shadow-none flex-1 flex flex-col">
                 <CardHeader className="px-5 py-4 pb-3 flex flex-row items-center justify-between space-y-0">
                   <div>
                     <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
@@ -475,15 +512,15 @@ export function AdminDashboardClient({
             </div>
 
             {/* Right: Recent Submissions & Languages */}
-            <div className="lg:col-span-7 space-y-4">
-              <Card className="py-0 shadow-none overflow-hidden">
+            <div className="lg:col-span-7 flex flex-col gap-4">
+              <Card className="py-0 shadow-none overflow-hidden flex-1 flex flex-col">
                 <CardHeader className="px-5 py-4 border-b flex flex-row items-center justify-between space-y-0">
                   <div>
                     <CardTitle className="text-sm font-semibold">Recent Submissions</CardTitle>
                     <CardDescription className="text-xs">Latest 6 challenge attempts</CardDescription>
                   </div>
                 </CardHeader>
-                <CardContent className="p-0">
+                <CardContent className="p-0 flex-1 flex flex-col">
                   {recentSubmissions.length > 0 ? (
                     <Table>
                       <TableHeader>
@@ -585,10 +622,16 @@ export function AdminDashboardClient({
               </Card>
             </div>
           </div>
+            </>
+          )}
         </TabsContent>
 
         {/* ── TAB 2: PROBLEMS ── */}
         <TabsContent value="problems" className="mt-0 space-y-4">
+          {isRefreshing ? (
+            <ProblemsTabSkeleton />
+          ) : (
+            <>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <InputGroup className="flex-1 max-w-sm h-9 bg-background">
               <InputGroupAddon align="inline-start">
@@ -622,7 +665,7 @@ export function AdminDashboardClient({
                 </SelectContent>
               </Select>
 
-              <Button onClick={() => setActiveTab("create")} size="sm" className="h-9 gap-1.5 text-xs">
+              <Button onClick={() => handleTabChange("create")} size="sm" className="h-9 gap-1.5 text-xs">
                 <Plus className="size-3.5" /> Add Problem
               </Button>
             </div>
@@ -750,34 +793,52 @@ export function AdminDashboardClient({
               />
             )}
           </Card>
+            </>
+          )}
         </TabsContent>
 
         {/* ── TAB 3: STUDENTS ── */}
         <TabsContent value="students" className="mt-0">
-          <AdminStudentsTab
-            students={students}
-            totalProblems={analytics.totalProblems}
-            difficultyCounts={analytics.difficultyCounts}
-          />
+          {isRefreshing ? (
+            <StudentsTabSkeleton />
+          ) : (
+            <Suspense fallback={<StudentsTabSkeleton />}>
+              <AdminStudentsTab
+                students={students}
+                totalProblems={analytics.totalProblems}
+                difficultyCounts={analytics.difficultyCounts}
+              />
+            </Suspense>
+          )}
         </TabsContent>
 
         {/* ── TAB 4: DAILY CHALLENGES ── */}
         <TabsContent value="daily" className="mt-0">
-          <AdminDailyChallengesTab
-            challenges={dailyChallenges}
-            topSolvers={dailyChallengeTopSolvers}
-          />
+          {isRefreshing ? (
+            <DailyChallengesTabSkeleton />
+          ) : (
+            <Suspense fallback={<DailyChallengesTabSkeleton />}>
+              <AdminDailyChallengesTab
+                challenges={dailyChallenges}
+                topSolvers={dailyChallengeTopSolvers}
+              />
+            </Suspense>
+          )}
         </TabsContent>
 
         {/* ── TAB 5: CREATE / IMPORT ── */}
         <TabsContent value="create" className="mt-0">
-          <AdminProblemEditorClient
-            embedded
-            onSuccess={() => {
-              setActiveTab("problems")
-              router.refresh()
-            }}
-          />
+          <Suspense fallback={<CreateImportTabSkeleton />}>
+            <AdminProblemEditorClient
+              embedded
+              onSuccess={() => {
+                handleTabChange("problems")
+                startRefreshTransition(() => {
+                  router.refresh()
+                })
+              }}
+            />
+          </Suspense>
         </TabsContent>
       </Tabs>
 

@@ -20,6 +20,22 @@ interface PageProps {
   params: Promise<{ username: string }>;
 }
 
+async function fetchAllUserRows<T = any>(
+  buildQuery: (from: number, to: number) => Promise<{ data: T[] | null; error: any }>
+): Promise<T[]> {
+  const pageSize = 1000;
+  const all: T[] = [];
+  let from = 0;
+  while (true) {
+    const { data, error } = await buildQuery(from, from + pageSize - 1);
+    if (error || !data || data.length === 0) break;
+    all.push(...data);
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+  return all;
+}
+
 const AUTHORIZED_ACCOUNT_TYPES = [
   "admin",
   "institute_primary",
@@ -93,8 +109,8 @@ export default async function UserReportPage({ params }: PageProps) {
     { data: userBadges },
     allBadges,
     { data: instData },
-    { data: regActivitySubs },
-    { data: dailyActivitySubs },
+    regActivitySubs,
+    dailyActivitySubs,
     { data: statsData },
     { data: targetUserStats },
     { data: userStreakOverrides },
@@ -151,14 +167,22 @@ export default async function UserReportPage({ params }: PageProps) {
     targetProfile.institute_id
       ? (adminSupabase as any).from("institutes").select("institute_name").eq("id", targetProfile.institute_id).maybeSingle()
       : Promise.resolve({ data: null }),
-    (adminSupabase as any)
-      .from("logiclab_problem_submissions")
-      .select("created_at, status, problem_id, logiclab_problems(id, title, difficulty, tags)")
-      .eq("user_id", targetProfile.id),
-    (adminSupabase as any)
-      .from("logiclab_daily_challenge_submissions")
-      .select("created_at, status, problem_id, logiclab_problems(id, title, difficulty, tags)")
-      .eq("user_id", targetProfile.id),
+    fetchAllUserRows((from, to) =>
+      (adminSupabase as any)
+        .from("logiclab_problem_submissions")
+        .select("created_at, status, problem_id, logiclab_problems(id, title, difficulty, tags)")
+        .eq("user_id", targetProfile.id)
+        .order("created_at", { ascending: false })
+        .range(from, to)
+    ),
+    fetchAllUserRows((from, to) =>
+      (adminSupabase as any)
+        .from("logiclab_daily_challenge_submissions")
+        .select("created_at, status, problem_id, logiclab_problems(id, title, difficulty, tags)")
+        .eq("user_id", targetProfile.id)
+        .order("created_at", { ascending: false })
+        .range(from, to)
+    ),
     (adminSupabase as any).rpc("get_user_global_stats", { p_user_id: targetProfile.id }),
     (adminSupabase as any)
       .from("logiclab_user_stats")

@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/client"
-import { computeStreaksFromDates, getUTCTodayAndYesterday } from "@/lib/logiclab/streak"
+import { computeStreaksFromDates, getISTDateString, getISTTodayAndYesterday, shiftISTDateStr } from "@/lib/logiclab/streak"
 import type { CalendarCell } from "@/app/(dashboard)/(licensed)/logiclab/_components/LogicLabStatsCards"
 
 export interface Problem {
@@ -165,8 +165,8 @@ export async function fetchProblemsDirectClient({
 export async function fetchLogicLabDashboardData(userId: string): Promise<LogicLabDashboardData> {
   const supabase = createClient() as any
   const today = new Date()
-  const { todayStr, yesterdayStr } = getUTCTodayAndYesterday()
-  const cutOffStr20Weeks = new Date(today.getTime() - 140 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
+  const { todayStr, yesterdayStr } = getISTTodayAndYesterday()
+  const cutOffStr20Weeks = shiftISTDateStr(todayStr, -140)
 
   const [
     problemsRes,
@@ -312,13 +312,13 @@ export async function fetchLogicLabDashboardData(userId: string): Promise<LogicL
   const daysToGenerate = 140
   for (let i = daysToGenerate - 1; i >= 0; i--) {
     const d = new Date(today.getTime() - i * 24 * 60 * 60 * 1000)
-    const dateStr = d.toISOString().split("T")[0]
+    const dateStr = getISTDateString(d)
     const activity = uniqueDatesWithStatus.get(dateStr)
     activityCalendar.push({
       date: dateStr,
       count: activity?.count || 0,
       status: activity?.solved ? "solved" : activity?.attempted ? "attempted" : "none",
-      dayOfWeek: d.getUTCDay(),
+      dayOfWeek: new Date(d.getTime() + 5.5 * 60 * 60 * 1000).getUTCDay(),
       easySolved: activity?.easy_solved || 0,
       mediumSolved: activity?.medium_solved || 0,
       hardSolved: activity?.hard_solved || 0,
