@@ -112,6 +112,7 @@ import { InlineRichText } from "@/components/others/rich-text"
 import type { InstituteTestDetail, InstituteQuestion, InstituteSection, InstituteAttemptRow } from "./_types"
 import { formatDuration, formatDateTime, formatSeconds, resolvePct } from "./_types"
 import { ExportTestParticipantsModal } from "./ExportTestParticipantsModal"
+import { formatAttemptStatusLabel } from "@/lib/tests/attempt-status"
 
 
 // ─── useDebounce ──────────────────────────────────────────────────────────────
@@ -676,14 +677,19 @@ const DesktopAttemptRow = React.memo(function DesktopAttemptRow({
         </div>
       </TableCell>
       <TableCell>
-        <span
+        <Badge
+          variant="outline"
           className={cn(
-            "text-sm whitespace-nowrap",
-            (attempt.status === "submitted" || attempt.status === "auto_submitted") ? "text-foreground" : "text-muted-foreground"
+            "text-xs font-medium whitespace-nowrap",
+            attempt.status === "submitted"
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : attempt.status === "auto_submitted"
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                : "border-border bg-muted/40 text-muted-foreground"
           )}
         >
-          {(attempt.status === "submitted" || attempt.status === "auto_submitted") ? "Submitted" : "In Progress"}
-        </span>
+          {formatAttemptStatusLabel(attempt.status)}
+        </Badge>
       </TableCell>
       <TableCell className="text-right">
         <div className={cn('flex', 'justify-end')}>
@@ -1072,7 +1078,7 @@ function AttemptsTab({
           )}
           {statusFilter !== "all" && (
             <Badge variant="secondary" className={cn('gap-1', 'h-5', 'px-1.5', 'text-[10px]', 'font-normal', 'rounded-full')}>
-              {statusFilter === "submitted" ? "Submitted" : "In Progress"}
+              {statusFilter === "submitted" ? "Submitted & Auto" : "In Progress"}
               <X className={cn('h-2.5', 'w-2.5', 'cursor-pointer', 'hover:text-foreground')} onClick={() => handleFilterChange({ statusFilter: "all" })} />
             </Badge>
           )}

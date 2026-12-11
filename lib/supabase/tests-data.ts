@@ -87,7 +87,7 @@ export async function fetchCandidateTestsClient({
     let attempt: CandidateTestAttempt | undefined
     if (rawAttempt) {
       attempt = {
-        status: rawAttempt.status as "in_progress" | "submitted",
+        status: rawAttempt.status as CandidateTestAttempt["status"],
         submitted_at: rawAttempt.submitted_at ?? undefined,
         score: rawAttempt.score != null ? Number(rawAttempt.score) : undefined,
         total_marks: rawAttempt.total_marks != null ? Number(rawAttempt.total_marks) : undefined,

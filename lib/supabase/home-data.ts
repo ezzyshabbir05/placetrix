@@ -180,7 +180,7 @@ export async function fetchCandidateDashboardData(
       .from("test_attempts")
       .select("percentage, score, total_marks, status, test_id, tests(marks_available, results_available)")
       .eq("candidate_id", userId)
-      .eq("status", "submitted"),
+      .in("status", ["submitted", "auto_submitted"]),
     (supabase as any).rpc("get_user_global_stats", { p_user_id: userId }),
     (supabase as any)
       .from("logiclab_daily_challenge_user_activity")
@@ -624,7 +624,7 @@ export async function fetchTeacherDashboardData(
       ? (supabase as any)
           .from("test_attempts")
           .select("submitted_at, tests!inner(institute_id)")
-          .eq("status", "submitted")
+          .in("status", ["submitted", "auto_submitted"])
           .eq("tests.institute_id", instituteId)
           .gte("submitted_at", cutOffStr20Weeks)
       : Promise.resolve({ data: [] }),

@@ -51,6 +51,11 @@ import type {
   CandidateOption,
 } from "./_types"
 import { formatDuration, formatDateTime, formatSeconds, resolvePct } from "./_types"
+import {
+  formatAttemptStatusLabel,
+  isAutoSubmittedAttemptStatus,
+  isSubmittedAttemptStatus,
+} from "@/lib/tests/attempt-status"
 
 
 // ─── Page Header ──────────────────────────────────────────────────────────────
@@ -499,9 +504,30 @@ export function CandidateTestDetailClient({ test, attempt, serverNow }: Props) {
                 return (
                   <div key={att.id} className="flex items-center justify-between rounded-lg border bg-muted/20 px-3.5 py-2.5 text-sm">
                     <div className="flex flex-col gap-0.5">
-                      <span className="font-semibold text-foreground">Attempt #{attemptNum}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-foreground">Attempt #{attemptNum}</span>
+                        {att.status !== "in_progress" && (
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "h-4.5 px-1.5 text-[10px] font-medium",
+                              isAutoSubmittedAttemptStatus(att.status)
+                                ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                                : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            )}
+                          >
+                            {formatAttemptStatusLabel(att.status)}
+                          </Badge>
+                        )}
+                      </div>
                       <div className="flex flex-wrap items-center gap-x-2 text-[10px] text-muted-foreground">
-                        <span>{formatDateTime(att.submitted_at)}</span>
+                        <span>
+                          {att.submitted_at
+                            ? formatDateTime(att.submitted_at)
+                            : att.status === "in_progress"
+                              ? "In progress"
+                              : "—"}
+                        </span>
                         {att.active_time_taken != null && (
                           <span>· Active: {formatSeconds(att.active_time_taken)}</span>
                         )}
@@ -560,7 +586,7 @@ export function CandidateTestDetailClient({ test, attempt, serverNow }: Props) {
         )}
 
         {/* ── Live: CTA ───────────────────────────────────────────────── */}
-        {(!attempt || attempt.status === "submitted") && isLive && (
+        {(!attempt || isSubmittedAttemptStatus(attempt.status)) && isLive && (
           <div>
             <Button asChild size="lg" className="w-full sm:w-auto">
               <Link href={`${test.id}/attempt`} prefetch={false}>
@@ -571,7 +597,7 @@ export function CandidateTestDetailClient({ test, attempt, serverNow }: Props) {
         )}
 
         {/* ── Expired ─────────────────────────────────────────────────── */}
-        {(!attempt || attempt.status === "submitted") && isExpired && (
+        {(!attempt || isSubmittedAttemptStatus(attempt.status)) && isExpired && (
           <div className="space-y-2.5 rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-xs text-destructive">
             <div className="flex items-start gap-2">
               <CalendarX className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -585,7 +611,7 @@ export function CandidateTestDetailClient({ test, attempt, serverNow }: Props) {
         )}
 
         {/* ── Not yet open ────────────────────────────────────────────── */}
-        {(!attempt || attempt.status === "submitted") && isNotYetOpen && (
+        {(!attempt || isSubmittedAttemptStatus(attempt.status)) && isNotYetOpen && (
           <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-300">
             <div className="flex items-start gap-2">
               <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -613,7 +639,9 @@ export function CandidateTestDetailClient({ test, attempt, serverNow }: Props) {
 
       <Card className="rounded-xl overflow-hidden border">
         <CardHeader className="p-5 pb-3">
-          <CardTitle className="text-lg font-semibold">Test Submitted</CardTitle>
+          <CardTitle className="text-lg font-semibold">
+            {isAutoSubmittedAttemptStatus(attempt?.status) ? "Test Auto Submitted" : "Test Submitted"}
+          </CardTitle>
           <CardDescription className="flex items-center gap-1.5 text-xs">
             <CalendarClock className="size-3.5" />
             <span>

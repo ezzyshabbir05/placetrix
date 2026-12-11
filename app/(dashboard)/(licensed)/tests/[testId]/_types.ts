@@ -70,7 +70,7 @@ export interface CandidateAttemptDetail
   > {
   total_time_taken?: number | null
   started_at?: string | null
-  status: "in_progress" | "submitted"   // narrow the DB string union
+  status: "in_progress" | "submitted" | "auto_submitted"   // narrow the DB string union
   student_name?: string | null
   ai_diagnosis?: any | null
   passed?: boolean | null

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FileSpreadsheet, Loader2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { formatAttemptStatusLabel } from "@/lib/tests/attempt-status"
 
 interface ExportTestParticipantsModalProps {
   testId: string
@@ -126,7 +127,7 @@ export function ExportTestParticipantsModal({ testId, testName, totalAttempts, t
         if (selectedFields.includes("email")) row["Email Address"] = a.student_email || "N/A"
         if (selectedFields.includes("branch")) row["Branch / Course"] = a.branch || "N/A"
         if (selectedFields.includes("passoutYear")) row["Passout Year"] = a.passout_year || "N/A"
-        if (selectedFields.includes("status")) row["Status"] = a.status
+        if (selectedFields.includes("status")) row["Status"] = formatAttemptStatusLabel(a.status)
         if (selectedFields.includes("score")) row["Score"] = a.score != null ? a.score : "N/A"
         if (selectedFields.includes("totalScore")) row["Total Score"] = a.total_marks != null ? a.total_marks : "N/A"
         if (selectedFields.includes("percentage")) row["Percentage (%)"] = a.percentage != null ? a.percentage : "N/A"

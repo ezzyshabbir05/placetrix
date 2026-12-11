@@ -144,7 +144,7 @@ async function fetchResultData(
 
   const attemptBase = {
     id: rawAttempt.id,
-    status: rawAttempt.status as "in_progress" | "submitted",
+    status: rawAttempt.status as "in_progress" | "submitted" | "auto_submitted",
     started_at: rawAttempt.started_at ?? null,
     submitted_at: rawAttempt.submitted_at ?? null,
     score: rawAttempt.score ?? null,

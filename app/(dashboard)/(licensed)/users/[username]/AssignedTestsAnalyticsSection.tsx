@@ -24,6 +24,7 @@ import {
   PaginationEllipsis,
 } from "@/components/ui/pagination";
 import { cn } from "@/lib/utils";
+import { formatAttemptStatusLabel, isAutoSubmittedAttemptStatus } from "@/lib/tests/attempt-status";
 import {
   CheckCircle2,
   XCircle,
@@ -591,19 +592,26 @@ export function AssignedTestsAnalyticsSection({ data }: Props) {
                             </h4>
                             {/* Status Badge */}
                             {isSubmitted ? (
-                              isPassed === true ? (
-                                <Badge variant="secondary" className="flex items-center gap-1 text-[10px] h-4.5 px-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-medium">
-                                  <CheckCircle2 className="size-3" /> Passed
-                                </Badge>
-                              ) : isPassed === false ? (
-                                <Badge variant="secondary" className="flex items-center gap-1 text-[10px] h-4.5 px-1.5 bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20 font-medium">
-                                  <XCircle className="size-3" /> Failed
-                                </Badge>
-                              ) : (
-                                <Badge variant="secondary" className="flex items-center gap-1 text-[10px] h-4.5 px-1.5 font-medium">
-                                  <CheckCircle2 className="size-3" /> Submitted
-                                </Badge>
-                              )
+                              <>
+                                {isPassed === true ? (
+                                  <Badge variant="secondary" className="flex items-center gap-1 text-[10px] h-4.5 px-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-medium">
+                                    <CheckCircle2 className="size-3" /> Passed
+                                  </Badge>
+                                ) : isPassed === false ? (
+                                  <Badge variant="secondary" className="flex items-center gap-1 text-[10px] h-4.5 px-1.5 bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20 font-medium">
+                                    <XCircle className="size-3" /> Failed
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="secondary" className="flex items-center gap-1 text-[10px] h-4.5 px-1.5 font-medium">
+                                    <CheckCircle2 className="size-3" /> {formatAttemptStatusLabel(test.attempt?.status)}
+                                  </Badge>
+                                )}
+                                {isPassed != null && isAutoSubmittedAttemptStatus(test.attempt?.status) && (
+                                  <Badge variant="outline" className="text-[10px] h-4.5 px-1.5 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium">
+                                    Auto Submitted
+                                  </Badge>
+                                )}
+                              </>
                             ) : isInProgress ? (
                               <Badge variant="outline" className="flex items-center gap-1 text-[10px] h-4.5 px-1.5 bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 animate-pulse font-medium">
                                 <Clock className="size-3" /> In Progress
@@ -655,7 +663,7 @@ export function AssignedTestsAnalyticsSection({ data }: Props) {
                             {test.attempt?.submittedAt && (
                               <span className="flex items-center gap-1">
                                 <CheckCircle2 className="size-3 text-emerald-500 print:hidden" />
-                                Submitted: {formatDate(test.attempt.submittedAt)}
+                                {formatAttemptStatusLabel(test.attempt.status)}: {formatDate(test.attempt.submittedAt)}
                               </span>
                             )}
                           </div>

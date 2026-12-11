@@ -15,6 +15,7 @@ import {
   clearAllAttemptsAction,
 } from "./actions"
 import { buildStorageUrl, buildOptimizedStorageUrl } from "@/lib/storage"
+import { isSubmittedAttemptStatus } from "@/lib/tests/attempt-status"
 import type {
   CandidateTestDetail,
   CandidateAttemptDetail,
@@ -190,7 +191,7 @@ async function fetchCandidateView(
 
   const attemptBase = {
     id: rawAttempt.id,
-    status: rawAttempt.status as "in_progress" | "submitted",
+    status: rawAttempt.status as "in_progress" | "submitted" | "auto_submitted",
     started_at: rawAttempt.started_at ?? null,
     submitted_at: rawAttempt.submitted_at ?? null,
     score: rawAttempt.score ?? null,
@@ -204,7 +205,7 @@ async function fetchCandidateView(
   }
 
   // If results aren't available, we don't return the full answer set
-  if (rawAttempt.status !== "submitted" || !raw.results_available) {
+  if (!isSubmittedAttemptStatus(rawAttempt.status) || !raw.results_available) {
     return { test, attempt: { ...attemptBase, answers: [] } }
   }
 

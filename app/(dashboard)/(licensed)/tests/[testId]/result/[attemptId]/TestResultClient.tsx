@@ -48,6 +48,7 @@ import {
   AlertTriangle,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { formatAttemptStatusLabel, isAutoSubmittedAttemptStatus } from "@/lib/tests/attempt-status"
 import { InlineRichText } from "@/components/others/rich-text"
 import { EssayEvaluationCard } from "@/components/test/EssayEvaluationCard"
 import type {
@@ -599,6 +600,17 @@ export function TestResultClient({ test, attempt, accountType, serverNow }: Prop
             </Badge>
           ) : (
             <>
+              <Badge
+                variant="outline"
+                className={cn(
+                  "h-5 px-2 text-[10px] font-bold uppercase tracking-wider shrink-0",
+                  isAutoSubmittedAttemptStatus(attempt.status)
+                    ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                )}
+              >
+                {formatAttemptStatusLabel(attempt.status)}
+              </Badge>
               {isExpired && (
                 <Badge variant="secondary" className="h-5 gap-1 border bg-muted/30 px-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground shrink-0">
                   <CalendarX className="h-3 w-3" />
@@ -638,7 +650,8 @@ export function TestResultClient({ test, attempt, accountType, serverNow }: Prop
               <div>
                 <p className="text-sm font-semibold text-foreground">Detailed Analysis Locked</p>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Recorded on {attempt.submitted_at ? formatDateTime(attempt.submitted_at) : "just now"}.
+                  {isAutoSubmittedAttemptStatus(attempt.status) ? "Auto submitted on" : "Recorded on"}{" "}
+                  {attempt.submitted_at ? formatDateTime(attempt.submitted_at) : "just now"}.
                 </p>
               </div>
             </div>

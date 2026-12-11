@@ -90,14 +90,16 @@ export function ExportFolderParticipantsModal({ folderId, folderName, instituteI
       const testIds = tests.map((t: any) => t.id)
       const totalFolderTestsCount = tests.length
       
-      // 2. Fetch all test attempts for these tests
+      // 2. Fetch completed test attempts for these tests (submitted + auto_submitted)
       const { data: attempts, error: attemptsErr } = await (supabase as any)
         .from("test_attempts")
         .select(`
-          id, candidate_id, test_id, status, score, total_marks, percentage, active_time_taken, total_time_taken, started_at, submitted_at
+          id, candidate_id, test_id, status, score, total_marks, percentage, active_time_taken, total_time_taken, started_at, submitted_at, created_at
         `)
         .in("test_id", testIds)
+        .in("status", ["submitted", "auto_submitted"])
         .not("started_at", "is", null)
+        .order("created_at", { ascending: false })
 
       if (attemptsErr) throw attemptsErr
 
@@ -174,10 +176,19 @@ export function ExportFolderParticipantsModal({ folderId, folderName, instituteI
         })
       })
 
-      // 8. Aggregate attempts into student map
+      // 8. Aggregate latest completed attempt per test into student map
+      const seenTestsByCandidate = new Map<string, Set<string>>()
       ;(attempts || []).forEach((a: any) => {
         const cId = a.candidate_id
         if (!cId || !studentMap.has(cId)) return
+
+        let seenTests = seenTestsByCandidate.get(cId)
+        if (!seenTests) {
+          seenTests = new Set<string>()
+          seenTestsByCandidate.set(cId, seenTests)
+        }
+        if (seenTests.has(a.test_id)) return
+        seenTests.add(a.test_id)
 
         const s = studentMap.get(cId)
         s.tests_attempted += 1

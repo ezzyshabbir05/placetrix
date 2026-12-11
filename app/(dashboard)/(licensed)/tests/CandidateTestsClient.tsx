@@ -84,6 +84,11 @@ import type { CandidateTest, DerivedCandidateStatus } from "./_types"
 import { deriveStatus } from "./_types"
 import { fetchCandidateTestsClient } from "@/lib/supabase/tests-data"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  formatAttemptStatusLabel,
+  isAutoSubmittedAttemptStatus,
+  isSubmittedAttemptStatus,
+} from "@/lib/tests/attempt-status"
 
 export { formatDateTime }
 
@@ -113,18 +118,24 @@ export function formatDuration(seconds: number): string {
 // ─── Status Badge ─────────────────────────────────────────────────────────────
 
 const StatusBadge = React.memo(function StatusBadge({ test }: { test: CandidateTest }) {
-  const isSubmitted = test.attempt?.status === "submitted"
+  const isSubmitted = isSubmittedAttemptStatus(test.attempt?.status)
+  const isAutoSubmitted = isAutoSubmittedAttemptStatus(test.attempt?.status)
+  const statusLabel = formatAttemptStatusLabel(test.attempt?.status)
   const isInProgress = test.attempt?.status === "in_progress"
 
   if (isSubmitted && test.attempt) {
     const hasScore = (test.marks_available || test.results_available) && test.attempt.percentage != null
     return (
       <Badge variant="secondary" className="gap-1">
-        <CheckCircle2 className="size-3 text-emerald-600 dark:text-emerald-400" />
+        {isAutoSubmitted ? (
+          <Clock className="size-3 text-amber-600 dark:text-amber-400" />
+        ) : (
+          <CheckCircle2 className="size-3 text-emerald-600 dark:text-emerald-400" />
+        )}
         <span>
           {hasScore
-            ? `Submitted: ${test.attempt.percentage?.toFixed(0)}%`
-            : "Submitted"}
+            ? `${statusLabel}: ${test.attempt.percentage?.toFixed(0)}%`
+            : statusLabel}
         </span>
       </Badge>
     )
@@ -170,7 +181,8 @@ const TestCard = React.memo(function TestCard({
 }) {
   const [isOpen, setIsOpen] = useState(false)
 
-  const isSubmitted = test.attempt?.status === "submitted"
+  const isSubmitted = isSubmittedAttemptStatus(test.attempt?.status)
+  const statusLabel = formatAttemptStatusLabel(test.attempt?.status)
   const isInProgress = test.attempt?.status === "in_progress"
   const isLive = test.derived_status === "live"
 
@@ -285,7 +297,7 @@ const TestCard = React.memo(function TestCard({
                       ) : (
                         <span className="flex items-center gap-1.5">
                           <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                          Submitted
+                          {statusLabel}
                         </span>
                       )
                     ) : isInProgress ? (
@@ -382,8 +394,8 @@ const TestCard = React.memo(function TestCard({
                         <span className="font-medium text-foreground">
                           {isSubmitted
                             ? test.attempt?.submitted_at
-                              ? `Submitted (${formatDateTime(test.attempt.submitted_at)})`
-                              : "Submitted"
+                              ? `${statusLabel} (${formatDateTime(test.attempt.submitted_at)})`
+                              : statusLabel
                             : isInProgress
                               ? "Draft in Progress (Auto-saved)"
                               : "Not Attempted"}
@@ -897,7 +909,7 @@ export function CandidateTestsClient({
     // Apply Attempt Status Filter
     if (activeAttemptStatus !== "all") {
       result = result.filter((t) => {
-        if (activeAttemptStatus === "attempted") return t.attempt?.status === "submitted"
+        if (activeAttemptStatus === "attempted") return isSubmittedAttemptStatus(t.attempt?.status)
         if (activeAttemptStatus === "in_progress") return t.attempt?.status === "in_progress"
         if (activeAttemptStatus === "unattempted") return !t.attempt
         return true
