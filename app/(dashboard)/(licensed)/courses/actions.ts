@@ -37,13 +37,45 @@ async function requireAdmin() {
   return profile
 }
 
+function validateCoursePayload(
+  courseData: AdminCourseInput,
+  modules: AdminModuleInput[]
+): string | null {
+  if (!courseData.title.trim()) {
+    return "Please enter a course title before saving."
+  }
+  for (let i = 0; i < modules.length; i++) {
+    if (!modules[i].title.trim()) {
+      return `Please provide a title for Module ${i + 1}.`
+    }
+  }
+  if (courseData.is_published) {
+    if (!courseData.description.trim()) {
+      return "Please enter a course description before publishing."
+    }
+    if (modules.length === 0) {
+      return "Please add at least one module before publishing this course."
+    }
+    const mins = Number(courseData.duration)
+    if (!courseData.duration.trim() || isNaN(mins) || mins <= 0) {
+      return "Total course duration must be greater than 0 minutes before publishing."
+    }
+  }
+  return null
+}
+
 /**
  * Creates a new course and inserts its topic-wise modules.
  */
 export async function createCourseAction(
   courseData: AdminCourseInput,
   modules: AdminModuleInput[]
-) {
+): Promise<{ success: true; courseId: string } | { success: false; error: string }> {
+  const validationErr = validateCoursePayload(courseData, modules)
+  if (validationErr) {
+    return { success: false, error: validationErr }
+  }
+
   const admin = await requireAdmin()
   const supabase = await createClient()
 
@@ -61,7 +93,7 @@ export async function createCourseAction(
 
   if (courseError || !course) {
     console.error("Error creating course:", courseError)
-    throw new Error(courseError?.message || "Failed to create course.")
+    return { success: false, error: courseError?.message || "Failed to create course." }
   }
 
   // 2. Insert modules if any exist
@@ -87,7 +119,7 @@ export async function createCourseAction(
       console.error("Error creating course modules:", modulesError)
       // Delete the course we just created to keep DB clean
       await (supabase as any).from("courses").delete().eq("id", course.id)
-      throw new Error(modulesError.message || "Failed to create course modules.")
+      return { success: false, error: modulesError.message || "Failed to create course modules." }
     }
   }
 
@@ -102,7 +134,12 @@ export async function updateCourseAction(
   courseId: string,
   courseData: AdminCourseInput,
   modules: AdminModuleInput[]
-) {
+): Promise<{ success: true; modules: AdminModuleInput[] } | { success: false; error: string }> {
+  const validationErr = validateCoursePayload(courseData, modules)
+  if (validationErr) {
+    return { success: false, error: validationErr }
+  }
+
   await requireAdmin()
   const supabase = await createClient()
 
@@ -117,7 +154,7 @@ export async function updateCourseAction(
 
   if (courseError) {
     console.error("Error updating course:", courseError)
-    throw new Error(courseError.message || "Failed to update course.")
+    return { success: false, error: courseError.message || "Failed to update course." }
   }
 
   // 2. Re-sync modules: diff and execute delta updates

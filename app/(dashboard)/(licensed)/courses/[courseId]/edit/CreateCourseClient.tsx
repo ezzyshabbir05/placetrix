@@ -118,19 +118,19 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
   const [isUploading, setIsUploading] = useState(false)
   const [activePreviewModuleId, setActivePreviewModuleId] = useState<string | null>(null)
   const [isUploadingImageMap, setIsUploadingImageMap] = useState<Record<number, boolean>>({})
+  const [validationError, setValidationError] = useState<{
+    target: "title" | "description" | "modules"
+    message: string
+  } | null>(null)
 
   // ── Upload staging states ───────────────────────────────────────────────────
   const [coverImageFile, setCoverImageFile] = useState<File | null>(null)
   const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null)
   const [pendingUploads, setPendingUploads] = useState<Record<string, { file: File; filePath: string }>>({})
 
-  // ── Validation ───────────────────────────────────────────────────────────────
-  const canSave =
-    title.trim().length > 0 &&
-    description.trim().length > 0 &&
-    duration.trim().length > 0 &&
-    !isNaN(Number(duration)) &&
-    Number(duration) > 0
+  useEffect(() => {
+    setValidationError((prev) => (prev ? null : prev))
+  }, [title, description, modules, isPublished, duration])
 
   // ── Handlers ─────────────────────────────────────────────────────────────────
 
@@ -256,21 +256,64 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
     setModules(updated)
   }
 
-  const handleSave = (shouldExit: boolean) => {
-    if (!canSave) {
-      toast.error("Please fill in all required fields.")
-      return
+  const scrollToValidationTarget = (target: "title" | "description" | "modules") => {
+    if (typeof document === "undefined") return
+    const idMap = {
+      title: "course-title",
+      description: "course-description",
+      modules: "course-modules-card",
+    } as const
+    const el = document.getElementById(idMap[target])
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" })
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+        setTimeout(() => el.focus({ preventScroll: true }), 200)
+      }
     }
-    if (modules.length === 0) {
-      toast.error("Please add at least one module.")
-      return
+  }
+
+  const validateBeforeSave = (): { target: "title" | "description" | "modules"; message: string } | null => {
+    if (!title.trim()) {
+      return { target: "title", message: "Please enter a course title before saving." }
     }
     for (let i = 0; i < modules.length; i++) {
       if (!modules[i].title.trim()) {
-        toast.error(`Please provide a title for Module ${i + 1}`)
-        return
+        setOpenModuleId(modules[i].id ?? String(i))
+        return { target: "modules", message: `Please provide a title for Module ${i + 1}.` }
       }
     }
+    if (isPublished) {
+      if (!description.trim()) {
+        return {
+          target: "description",
+          message: "Please enter a course description before publishing.",
+        }
+      }
+      if (modules.length === 0) {
+        return {
+          target: "modules",
+          message: "Please add at least one module before publishing this course.",
+        }
+      }
+      if (isNaN(Number(duration)) || Number(duration) <= 0) {
+        return {
+          target: "modules",
+          message: "Set a duration greater than 0 minutes on at least one module before publishing.",
+        }
+      }
+    }
+    return null
+  }
+
+  const handleSave = (shouldExit: boolean) => {
+    const validationErr = validateBeforeSave()
+    if (validationErr) {
+      setValidationError(validationErr)
+      toast.error(validationErr.message)
+      scrollToValidationTarget(validationErr.target)
+      return
+    }
+    setValidationError(null)
 
     startTransition(async () => {
       const supabase = createClient()
@@ -354,26 +397,34 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
 
         if (initialCourse?.id) {
           const result = await updateCourseAction(initialCourse.id, courseData, updatedModules)
-          if (result.success) {
-            toast.success("Course updated successfully!")
-            if (shouldExit) {
-              router.push("/courses")
-            } else {
-              if (result.modules) {
-                setModules(result.modules)
-              }
-              router.refresh()
+          if (!result.success) {
+            const msg = result.error || "Failed to update course."
+            setValidationError({ target: "title", message: msg })
+            toast.error(msg)
+            return
+          }
+          toast.success("Course updated successfully!")
+          if (shouldExit) {
+            router.push("/courses")
+          } else {
+            if (result.modules) {
+              setModules(result.modules)
             }
+            router.refresh()
           }
         } else {
           const result = await createCourseAction(courseData, updatedModules)
-          if (result.success) {
-            toast.success("Course created successfully!")
-            if (shouldExit) {
-              router.push("/courses")
-            } else {
-              router.replace(`/courses/${result.courseId}/edit`)
-            }
+          if (!result.success) {
+            const msg = result.error || "Failed to create course."
+            setValidationError({ target: "title", message: msg })
+            toast.error(msg)
+            return
+          }
+          toast.success("Course created successfully!")
+          if (shouldExit) {
+            router.push("/courses")
+          } else {
+            router.replace(`/courses/${result.courseId}/edit`)
           }
         }
       } catch (err: any) {
@@ -433,7 +484,7 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
               type="button"
               variant="secondary"
               size="sm"
-              disabled={isPending || !canSave}
+              disabled={isPending}
               onClick={() => handleSave(false)}
               className="rounded-full gap-1.5"
             >
@@ -447,7 +498,7 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
             <Button
               type="button"
               size="sm"
-              disabled={isPending || !canSave}
+              disabled={isPending}
               onClick={() => handleSave(true)}
               className="rounded-full gap-1.5 shadow-md shadow-primary/10"
             >
@@ -460,6 +511,30 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
             </Button>
           </div>
         </div>
+
+        {/* ── Validation Banner ── */}
+        {validationError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 flex items-start justify-between gap-3 text-xs text-destructive"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="size-4 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-semibold">Unable to save course</p>
+                <p>{validationError.message}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setValidationError(null)}
+              aria-label="Dismiss validation error"
+              className="text-destructive/70 hover:text-destructive shrink-0 p-0.5"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* ── Two-column layout ── */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -493,7 +568,7 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
 
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="course-description">
-                    Description <span className="text-destructive">*</span>
+                    Description {isPublished && <span className="text-destructive">*</span>}
                   </Label>
                   <Textarea
                     id="course-description"
@@ -563,7 +638,7 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
             </Card>
 
             {/* Syllabus Modules Card */}
-            <Card className="py-4">
+            <Card id="course-modules-card" className="py-4">
               <CardHeader className="pb-4">
                 <div className="flex items-center justify-between gap-4">
                   <div className="space-y-0.5">
@@ -912,7 +987,7 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
             type="button"
             variant="secondary"
             size="sm"
-            disabled={isPending || !canSave}
+            disabled={isPending}
             onClick={() => handleSave(false)}
             className="rounded-full gap-1.5"
           >
@@ -922,6 +997,20 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
               <Save className="size-4" />
             )}
             Save Changes
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={isPending}
+            onClick={() => handleSave(true)}
+            className="rounded-full gap-1.5 shadow-md shadow-primary/10"
+          >
+            {isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Save className="size-4" />
+            )}
+            Save & Exit
           </Button>
         </div>
       </div>
