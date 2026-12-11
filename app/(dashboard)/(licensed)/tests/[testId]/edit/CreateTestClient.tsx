@@ -45,6 +45,13 @@ import {
 import { UsersRound } from "lucide-react"
 import type { CohortOption } from "@/app/(dashboard)/(licensed)/cohorts/types"
 import { GenerateButton } from "@/components/others/generate-button"
+import {
+  findEmptySections,
+  resolveDefaultTargetSectionId,
+  validateTestSubmission,
+  type TestSaveActionResult,
+  type TestValidationError,
+} from "./validation"
 
 // @dnd-kit imports for drag and drop
 import {
@@ -95,8 +102,8 @@ interface Props {
   initialData?: InitialTestData
   availableTags: { id: string; name: string }[]
   generateQuestionsAction: (input: AiGenerateForm) => Promise<GenerateQuestionsResult>
-  onSaveDraft: (id: string, settings: SettingsForm, questions: LocalQuestion[], sections: LocalSection[], folderId?: string) => Promise<void>
-  onPublish: (id: string, settings: SettingsForm, questions: LocalQuestion[], sections: LocalSection[], folderId?: string) => Promise<void>
+  onSaveDraft: (id: string, settings: SettingsForm, questions: LocalQuestion[], sections: LocalSection[], folderId?: string) => Promise<TestSaveActionResult>
+  onPublish: (id: string, settings: SettingsForm, questions: LocalQuestion[], sections: LocalSection[], folderId?: string) => Promise<TestSaveActionResult>
   cohortOptions?: CohortOption[]
   initialFolderId?: string
   clonedFromTitle?: string
@@ -221,6 +228,7 @@ export function CreateTestClient({
 
   const [isSaving, setIsSaving] = useState(false)
   const [isPublishing, setIsPublishing] = useState(false)
+  const [validationError, setValidationError] = useState<TestValidationError | null>(null)
   const stagedFilesRef = useRef<Map<string, File>>(new Map())
 
   const stageImageFile = useCallback((file: File): string => {
@@ -229,30 +237,37 @@ export function CreateTestClient({
     return blobUrl
   }, [])
 
-  const titleValid = settings.title.trim().length > 0
-  const dateRangeValid =
-    !settings.available_from ||
-    !settings.available_until ||
-    settings.available_from < settings.available_until
+  useEffect(() => {
+    setValidationError((prev) => (prev ? null : prev))
+  }, [settings, questions, sections])
 
-  const canSave = titleValid && dateRangeValid
+  const scrollToValidationTarget = useCallback((target: TestValidationError["target"]) => {
+    if (typeof document === "undefined") return
+    const targetIdMap: Record<TestValidationError["target"], string> = {
+      title: "title",
+      dates: "available_until",
+      cohorts: "target-cohorts-section",
+      sections: "test-content-sections-card",
+    }
+    const el = document.getElementById(targetIdMap[target])
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" })
+      if (target === "title" && el instanceof HTMLInputElement) {
+        setTimeout(() => el.focus({ preventScroll: true }), 250)
+      }
+    }
+  }, [])
 
   const handleSaveDraft = useCallback(async () => {
-    if (!canSave) {
-      if (!titleValid) toast.error("Title is required to save.")
+    const validationErr = validateTestSubmission("draft", settings, questions, sections)
+    if (validationErr) {
+      setValidationError(validationErr)
+      toast.error(validationErr.message)
+      scrollToValidationTarget(validationErr.target)
       return
     }
 
-    const invalidSection = sections.find((s) => {
-      const mins = parseFloat(s.time_limit_minutes)
-      const passPct = parseFloat(s.pass_percentage)
-      return isNaN(mins) || mins <= 0 || isNaN(passPct) || passPct < 0 || passPct > 100
-    })
-    if (invalidSection) {
-      toast.error(`Please provide a valid duration (> 0 mins) and pass percentage (0-100%) for "${invalidSection.name}".`)
-      return
-    }
-
+    setValidationError(null)
     setIsSaving(true)
     try {
       let finalQuestions = questions
@@ -269,7 +284,12 @@ export function CreateTestClient({
           throw uploadErr
         }
       }
-      await onSaveDraft(testId, settingsForDb(settings), finalQuestions, sections, initialFolderId)
+      const result = await onSaveDraft(testId, settingsForDb(settings), finalQuestions, sections, initialFolderId)
+      if (result && typeof result === "object" && "error" in result && result.error) {
+        setValidationError({ target: "sections", message: result.error })
+        toast.error(result.error)
+        return
+      }
       if (!isEditMode && typeof window !== "undefined") {
         const nextUrl = initialFolderId
           ? `/tests/${testId}/edit?folderId=${encodeURIComponent(initialFolderId)}`
@@ -277,29 +297,31 @@ export function CreateTestClient({
         window.history.replaceState(null, "", nextUrl)
       }
       toast.success("Draft saved.")
+      const emptySecs = findEmptySections(sections, finalQuestions)
+      if (emptySecs.length > 0) {
+        toast.warning(
+          `Section "${emptySecs[0].name}" has no questions yet. Add questions or remove the empty section before publishing.`
+        )
+      }
     } catch (err: any) {
-      toast.error(getFriendlyErrorMessage(err, "Failed to save draft. Please try again."))
+      const msg = getFriendlyErrorMessage(err, "Failed to save draft. Please try again.")
+      setValidationError({ target: "sections", message: msg })
+      toast.error(msg)
     } finally {
       setIsSaving(false)
     }
-  }, [testId, isEditMode, settings, questions, sections, onSaveDraft, canSave, titleValid, initialFolderId])
+  }, [testId, isEditMode, settings, questions, sections, onSaveDraft, initialFolderId, scrollToValidationTarget])
 
   const handlePublish = useCallback(async () => {
-    if (!canSave) {
-      if (!titleValid) toast.error("Title is required to publish.")
+    const validationErr = validateTestSubmission("publish", settings, questions, sections)
+    if (validationErr) {
+      setValidationError(validationErr)
+      toast.error(validationErr.message)
+      scrollToValidationTarget(validationErr.target)
       return
     }
 
-    const invalidSection = sections.find((s) => {
-      const mins = parseFloat(s.time_limit_minutes)
-      const passPct = parseFloat(s.pass_percentage)
-      return isNaN(mins) || mins <= 0 || isNaN(passPct) || passPct < 0 || passPct > 100
-    })
-    if (invalidSection) {
-      toast.error(`Please provide a valid duration (> 0 mins) and pass percentage (0-100%) for "${invalidSection.name}".`)
-      return
-    }
-
+    setValidationError(null)
     setIsPublishing(true)
     try {
       let finalQuestions = questions
@@ -316,14 +338,22 @@ export function CreateTestClient({
           throw uploadErr
         }
       }
-      await onPublish(testId, settingsForDb(settings), finalQuestions, sections, initialFolderId)
+      const result = await onPublish(testId, settingsForDb(settings), finalQuestions, sections, initialFolderId)
+      if (result && typeof result === "object" && "error" in result && result.error) {
+        setValidationError({ target: "sections", message: result.error })
+        toast.error(result.error)
+        setIsPublishing(false)
+        return
+      }
       toast.success("Test published successfully!")
     } catch (err: any) {
       if (err?.message === "NEXT_REDIRECT") throw err
-      toast.error(getFriendlyErrorMessage(err, "Failed to publish. Please try again."))
+      const msg = getFriendlyErrorMessage(err, "Failed to publish. Please try again.")
+      setValidationError({ target: "sections", message: msg })
+      toast.error(msg)
       setIsPublishing(false)
     }
-  }, [testId, settings, questions, sections, onPublish, canSave, titleValid, initialFolderId])
+  }, [testId, settings, questions, sections, onPublish, initialFolderId, scrollToValidationTarget])
 
   const containerRef = useRef<HTMLDivElement>(null)
   const [showScrollTop, setShowScrollTop] = useState(false)
@@ -412,7 +442,7 @@ export function CreateTestClient({
             <Button
               variant="outline"
               size="sm"
-              disabled={isSaving || !canSave}
+              disabled={isSaving || isPublishing}
               onClick={handleSaveDraft}
             >
               {isSaving ? (
@@ -425,7 +455,7 @@ export function CreateTestClient({
 
             <Button
               size="sm"
-              disabled={isPublishing || !canSave}
+              disabled={isSaving || isPublishing}
               onClick={handlePublish}
             >
               {isPublishing ? (
@@ -437,6 +467,30 @@ export function CreateTestClient({
             </Button>
           </div>
         </div>
+
+        {/* ── Validation Banner ── */}
+        {validationError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 flex items-start justify-between gap-3 text-xs text-destructive"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="size-4 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-semibold">Unable to proceed</p>
+                <p>{validationError.message}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setValidationError(null)}
+              aria-label="Dismiss validation error"
+              className="text-destructive/70 hover:text-destructive shrink-0 p-0.5"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* ── Cloned Schedule Banner ── */}
         {clonedFromTitle && (
@@ -603,7 +657,7 @@ function SettingsFormComponent({ values, onChange, cohortOptions }: SettingsForm
           </div>
 
           {/* Cohort Targeting */}
-          <div className="space-y-1.5">
+          <div id="target-cohorts-section" className="space-y-1.5">
             <Label htmlFor="target_cohorts">Target Cohorts <span className="text-destructive">*</span></Label>
             <p className="text-xs text-muted-foreground">
               Select which cohorts can take this test. At least one cohort is required to publish.
@@ -761,6 +815,7 @@ function TestContentPanel({
   const [importSheetOpen, setImportSheetOpen] = useState(false)
   const [reuseSheetOpen, setReuseSheetOpen] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(null)
+  const sectionsViewportRef = useRef<HTMLDivElement>(null)
 
   const totalMarks = questions.reduce((sum, q) => sum + q.marks, 0)
 
@@ -777,7 +832,7 @@ function TestContentPanel({
 
   function openAddQuestion(secId?: string) {
     setEditingQuestion(null)
-    setTargetSectionId(secId ?? sections[0]?.id ?? null)
+    setTargetSectionId(resolveDefaultTargetSectionId(sections, questions, secId))
     setQuestionSheetOpen(true)
   }
 
@@ -788,17 +843,17 @@ function TestContentPanel({
   }
 
   function openAiGenerate(secId?: string) {
-    setTargetSectionId(secId ?? sections[0]?.id ?? null)
+    setTargetSectionId(resolveDefaultTargetSectionId(sections, questions, secId))
     setAiSheetOpen(true)
   }
 
   function openImportJson(secId?: string) {
-    setTargetSectionId(secId ?? sections[0]?.id ?? null)
+    setTargetSectionId(resolveDefaultTargetSectionId(sections, questions, secId))
     setImportSheetOpen(true)
   }
 
   function openReusePast(secId?: string) {
-    setTargetSectionId(secId ?? sections[0]?.id ?? null)
+    setTargetSectionId(resolveDefaultTargetSectionId(sections, questions, secId))
     setReuseSheetOpen(true)
   }
 
@@ -897,7 +952,8 @@ function TestContentPanel({
 
   function handleReusePastImport(items: PastTestQuestionItem[], sectionId: string) {
     if (items.length === 0) return
-    const finalSecId = sectionId || sections[0]?.id || crypto.randomUUID()
+    const validTarget = sections.find((s) => s.id === sectionId)?.id
+    const finalSecId = validTarget || sections[0]?.id || crypto.randomUUID()
     setQuestions((prev) => {
       const startIndex = prev.length
       const cloned = items.map((item, idx) =>
@@ -976,8 +1032,17 @@ function TestContentPanel({
   }
 
   function handleAddSection() {
-    const nextChar = String.fromCharCode(65 + sections.length)
-    const newName = `Section ${nextChar}`
+    const existingNames = new Set(sections.map((s) => s.name.trim().toLowerCase()))
+    let newName = ""
+    for (let i = 0; i < 26; i++) {
+      const candidate = `Section ${String.fromCharCode(65 + i)}`
+      if (!existingNames.has(candidate.toLowerCase())) {
+        newName = candidate
+        break
+      }
+    }
+    if (!newName) newName = `Section ${sections.length + 1}`
+
     const newSec: LocalSection = {
       id: crypto.randomUUID(),
       name: newName,
@@ -989,6 +1054,14 @@ function TestContentPanel({
     }
     setSections((prev) => [...prev, newSec])
     toast.success(`Created "${newName}"`)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const viewport = sectionsViewportRef.current
+        if (viewport) {
+          viewport.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" })
+        }
+      })
+    })
   }
 
   function handleRenameSection(sectionId: string, newName: string) {
@@ -1152,60 +1225,88 @@ function TestContentPanel({
         </CardHeader>
 
         <CardContent className="space-y-6">
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
-          >
-            <SortableContext
-              items={sections.map((s) => "sec-" + s.id)}
-              strategy={verticalListSortingStrategy}
+          {questions.length === 0 && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="size-4 shrink-0" />
+              <span>
+                No questions added yet. Add or reuse at least one question before saving or publishing this test.
+              </span>
+            </div>
+          )}
+          <div className="space-y-2">
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
             >
-              <div className="space-y-6">
-                {sections.map((sec, idx) => {
-                  const secQuestions = questions.filter((q) => q.section_id === sec.id)
-                  return (
-                    <SortableSectionCard
-                      key={sec.id}
-                      section={sec}
-                      sectionIndex={idx + 1}
-                      questions={secQuestions}
-                      canDelete={sections.length > 1}
-                      availableTags={availableTags}
-                      onRename={(newName) => handleRenameSection(sec.id, newName)}
-                      onUpdateDescription={(newDesc) => handleUpdateSectionDescription(sec.id, newDesc)}
-                      onUpdateTime={(newTime) => handleUpdateSectionTime(sec.id, newTime)}
-                      onUpdatePassPercentage={(newPct) => handleUpdateSectionPassPercentage(sec.id, newPct)}
-                      onUpdateMarksPerQuestion={(marks) => handleUpdateSectionTotalMarks(sec.id, marks)}
-                      onDelete={() => handleDeleteSection(sec.id)}
-                      onAddQuestion={() => openAddQuestion(sec.id)}
-                      onAiGenerate={() => openAiGenerate(sec.id)}
-                      onReusePast={() => openReusePast(sec.id)}
-                      onDistributeMarks={(perQ) => handleDistributeMarks(sec.id, perQ)}
-                      onEditQuestion={openEditQuestion}
-                      onDeleteQuestion={handleDeleteQuestion}
-                    />
-                  )
-                })}
-              </div>
-            </SortableContext>
-
-            <DragOverlay>
-              {activeSection ? (
-                <div className="rounded-lg border border-primary bg-background p-4 shadow-xl opacity-95">
-                  <div className="flex items-center gap-2 font-bold text-sm">
-                    <GripVertical className="size-4 text-muted-foreground" />
-                    {activeSection.name}
+              <SortableContext
+                items={sections.map((s) => "sec-" + s.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <ScrollArea
+                  type="always"
+                  viewportRef={sectionsViewportRef}
+                  className={cn(
+                    "w-full",
+                    "[&_[data-slot=scroll-area-viewport]]:max-h-[72vh]",
+                    "[&_[data-slot=scroll-area-viewport]]:overscroll-contain",
+                    "[&_[data-slot=scroll-area-thumb]]:bg-muted-foreground/35",
+                    "[&_[data-slot=scroll-area-thumb]]:hover:bg-muted-foreground/55"
+                  )}
+                >
+                  <div className="space-y-6 pr-3.5 pb-1">
+                    {sections.map((sec, idx) => {
+                      const secQuestions = questions.filter((q) => q.section_id === sec.id)
+                      return (
+                        <SortableSectionCard
+                          key={sec.id}
+                          section={sec}
+                          sectionIndex={idx + 1}
+                          questions={secQuestions}
+                          canDelete={sections.length > 1}
+                          availableTags={availableTags}
+                          onRename={(newName) => handleRenameSection(sec.id, newName)}
+                          onUpdateDescription={(newDesc) => handleUpdateSectionDescription(sec.id, newDesc)}
+                          onUpdateTime={(newTime) => handleUpdateSectionTime(sec.id, newTime)}
+                          onUpdatePassPercentage={(newPct) => handleUpdateSectionPassPercentage(sec.id, newPct)}
+                          onUpdateMarksPerQuestion={(marks) => handleUpdateSectionTotalMarks(sec.id, marks)}
+                          onDelete={() => handleDeleteSection(sec.id)}
+                          onAddQuestion={() => openAddQuestion(sec.id)}
+                          onAiGenerate={() => openAiGenerate(sec.id)}
+                          onReusePast={() => openReusePast(sec.id)}
+                          onDistributeMarks={(perQ) => handleDistributeMarks(sec.id, perQ)}
+                          onEditQuestion={openEditQuestion}
+                          onDeleteQuestion={handleDeleteQuestion}
+                        />
+                      )
+                    })}
                   </div>
-                </div>
-              ) : activeQuestion ? (
-                <div className="rounded-lg border border-primary bg-background p-3 shadow-xl opacity-95 text-xs font-medium max-w-md">
-                  <InlineRichText>{activeQuestion.question_text}</InlineRichText>
-                </div>
-              ) : null}
-            </DragOverlay>
-          </DndContext>
+                </ScrollArea>
+              </SortableContext>
+
+              <DragOverlay>
+                {activeSection ? (
+                  <div className="rounded-lg border border-primary bg-background p-4 shadow-xl opacity-95">
+                    <div className="flex items-center gap-2 font-bold text-sm">
+                      <GripVertical className="size-4 text-muted-foreground" />
+                      {activeSection.name}
+                    </div>
+                  </div>
+                ) : activeQuestion ? (
+                  <div className="rounded-lg border border-primary bg-background p-3 shadow-xl opacity-95 text-xs font-medium max-w-md">
+                    <InlineRichText>{activeQuestion.question_text}</InlineRichText>
+                  </div>
+                ) : null}
+              </DragOverlay>
+            </DndContext>
+
+            {sections.length > 1 && (
+              <p className="text-[11px] text-muted-foreground text-right pr-1">
+                Scroll inside container to view all {sections.length} sections · Drag handles to reorder
+              </p>
+            )}
+          </div>
 
           <div className="pt-2">
             <Button
@@ -2446,13 +2547,23 @@ function QuestionSheet({
     defaultSectionId || sections[0]?.id || ""
   )
   const [errors, setErrors] = useState<string[]>([])
+  const wasOpenRef = useRef(false)
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setForm(defaultValues ?? { ...EMPTY_FORM, options: makeOptions() })
       setSelectedSectionId(defaultSectionId || sections[0]?.id || "")
       setErrors([])
+    } else if (open) {
+      setSelectedSectionId((prev) =>
+        sections.some((s) => s.id === prev)
+          ? prev
+          : defaultSectionId && sections.some((s) => s.id === defaultSectionId)
+            ? defaultSectionId
+            : sections[0]?.id || ""
+      )
     }
+    wasOpenRef.current = open
   }, [open, defaultValues, defaultSectionId, sections])
 
   const set = <K extends keyof QuestionForm>(k: K, v: QuestionForm[K]) =>
@@ -2540,7 +2651,7 @@ function QuestionSheet({
                 }
               >
                 <SelectTrigger className="w-full text-sm"><SelectValue /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="z-[60]">
                   <SelectItem value="single_correct">Single correct</SelectItem>
                   <SelectItem value="multiple_correct">Multiple correct</SelectItem>
                   <SelectItem value="essay">Essay Writing (AI Evaluated)</SelectItem>
@@ -2568,7 +2679,7 @@ function QuestionSheet({
               onValueChange={setSelectedSectionId}
             >
               <SelectTrigger className="w-full text-sm"><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="z-[60]">
                 {sections.map((s) => (
                   <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
                 ))}
@@ -2743,11 +2854,21 @@ function AiGenerateSheet({
   const [generatedWith, setGeneratedWith] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
+  const wasOpenRef = useRef(false)
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setTargetSectionId(defaultSectionId || sections[0]?.id || "")
+    } else if (open) {
+      setTargetSectionId((prev) =>
+        sections.some((s) => s.id === prev)
+          ? prev
+          : defaultSectionId && sections.some((s) => s.id === defaultSectionId)
+            ? defaultSectionId
+            : sections[0]?.id || ""
+      )
     }
+    wasOpenRef.current = open
   }, [open, defaultSectionId, sections])
 
   const countFieldError =
@@ -2914,7 +3035,7 @@ function AiGenerateSheet({
               disabled={isPending}
             >
               <SelectTrigger className="w-full text-sm"><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="z-[60]">
                 {sections.map((s) => (
                   <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
                 ))}
@@ -2991,7 +3112,7 @@ function AiGenerateSheet({
                 <SelectTrigger className="w-full text-sm">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="z-[60]">
                   <SelectItem value="easy">Easy</SelectItem>
                   <SelectItem value="medium">Medium</SelectItem>
                   <SelectItem value="hard">Hard</SelectItem>
@@ -3011,7 +3132,7 @@ function AiGenerateSheet({
                 <SelectTrigger className="w-full text-sm">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper" className="z-[60]">
                   <SelectItem value="single_correct">Single</SelectItem>
                   <SelectItem value="multiple_correct">Multiple</SelectItem>
                   <SelectItem value="mixed">Mixed</SelectItem>
@@ -3330,11 +3451,21 @@ function ImportSheet({
   const [preview, setPreview] = useState<ImportPreviewQuestion[]>([])
   const [jsonError, setJsonError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const wasOpenRef = useRef(false)
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setTargetSectionId(defaultSectionId || sections[0]?.id || "")
+    } else if (open) {
+      setTargetSectionId((prev) =>
+        sections.some((s) => s.id === prev)
+          ? prev
+          : defaultSectionId && sections.some((s) => s.id === defaultSectionId)
+            ? defaultSectionId
+            : sections[0]?.id || ""
+      )
     }
+    wasOpenRef.current = open
   }, [open, defaultSectionId, sections])
 
   const parseAndValidate = (rawText: string) => {
@@ -3419,7 +3550,7 @@ function ImportSheet({
               onValueChange={setTargetSectionId}
             >
               <SelectTrigger className="w-full text-sm"><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent position="popper" className="z-[60]">
                 {sections.map((s) => (
                   <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
                 ))}
@@ -3661,17 +3792,33 @@ function ReusePastQuestionsSheet({
   const [hideAlreadyAdded, setHideAlreadyAdded] = useState(false)
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(new Set())
   const activeSelectionRef = useRef<string | null>(null)
+  const wasOpenRef = useRef(false)
 
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
+      setTargetSectionId(defaultSectionId || sections[0]?.id || "")
+    } else if (open) {
       setTargetSectionId((prev) =>
-        defaultSectionId ||
-        (prev && (prev === PRESERVE_SECTIONS_VALUE || sections.some((s) => s.id === prev))
+        prev === PRESERVE_SECTIONS_VALUE || sections.some((s) => s.id === prev)
           ? prev
-          : sections[0]?.id || "")
+          : defaultSectionId && sections.some((s) => s.id === defaultSectionId)
+            ? defaultSectionId
+            : sections[0]?.id || ""
       )
     }
+    wasOpenRef.current = open
   }, [open, defaultSectionId, sections])
+
+  const targetSectionLabel = useMemo(() => {
+    if (targetSectionId === PRESERVE_SECTIONS_VALUE) {
+      return "Original sections"
+    }
+    return (
+      sections.find((s) => s.id === targetSectionId)?.name ||
+      sections[0]?.name ||
+      "Section"
+    )
+  }, [targetSectionId, sections])
 
   // Fetch institute tests whenever sheet opens or search query updates (debounced)
   useEffect(() => {
@@ -3732,6 +3879,15 @@ function ReusePastQuestionsSheet({
       }
       setSelectedDetail(detail)
       setSelectedQuestionIds(new Set())
+      if (detail.sections.length === 0) {
+        setTargetSectionId((prev) =>
+          prev === PRESERVE_SECTIONS_VALUE
+            ? defaultSectionId && sections.some((s) => s.id === defaultSectionId)
+              ? defaultSectionId
+              : sections[0]?.id || ""
+            : prev
+        )
+      }
     } catch (err: unknown) {
       if (activeSelectionRef.current !== testId) return
       setQuestionsError(err instanceof Error ? err.message : "Failed to load questions from this test.")
@@ -3749,9 +3905,6 @@ function ReusePastQuestionsSheet({
     setQuestionsError(null)
     setIsLoadingQuestions(false)
     setSelectedQuestionIds(new Set())
-    if (targetSectionId === PRESERVE_SECTIONS_VALUE) {
-      setTargetSectionId(defaultSectionId || sections[0]?.id || "")
-    }
   }
 
   function handleClose() {
@@ -3859,10 +4012,8 @@ function ReusePastQuestionsSheet({
       }
       onImportAsNewSections(Array.from(groupMap.values()))
     } else {
-      const finalSecId =
-        targetSectionId && targetSectionId !== PRESERVE_SECTIONS_VALUE
-          ? targetSectionId
-          : sections[0]?.id || ""
+      const validSec = sections.find((s) => s.id === targetSectionId)?.id
+      const finalSecId = validSec || sections[0]?.id || ""
       onImport(selectedItems, finalSecId)
     }
 
@@ -3877,14 +4028,17 @@ function ReusePastQuestionsSheet({
         className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl"
       >
         <SheetHeader className="shrink-0 border-b px-6 py-4">
-          <SheetTitle className="flex items-center gap-2">
-            <History className="size-4 text-primary" />
-            Reuse Questions from Past Tests
+          <SheetTitle className="flex flex-wrap items-center gap-2 pr-8">
+            <History className="size-4 text-primary shrink-0" />
+            <span>Reuse Questions from Past Tests</span>
+            <Badge variant="secondary" className="ml-auto text-[11px] font-medium">
+              Into: {targetSectionLabel}
+            </Badge>
           </SheetTitle>
           <SheetDescription>
             {selectedTestId === null
-              ? "Browse previously scheduled or saved tests to pick questions for this test."
-              : "Select individual questions or entire sections to import into this test."}
+              ? "Choose which section to import into, then pick a past test to browse questions."
+              : `Select questions to add into "${targetSectionLabel}".`}
           </SheetDescription>
         </SheetHeader>
 
@@ -3900,25 +4054,45 @@ function ReusePastQuestionsSheet({
                   className="pl-9 h-9 text-sm bg-background"
                 />
               </div>
-              <div className="flex items-center gap-1.5">
-                {(
-                  [
-                    { key: "all", label: "All Tests" },
-                    { key: "scheduled", label: "Published" },
-                    { key: "drafts", label: "Drafts" },
-                  ] as const
-                ).map((tab) => (
-                  <Button
-                    key={tab.key}
-                    type="button"
-                    size="sm"
-                    variant={testFilter === tab.key ? "default" : "outline"}
-                    className="h-7 text-xs px-2.5"
-                    onClick={() => setTestFilter(tab.key)}
-                  >
-                    {tab.label}
-                  </Button>
-                ))}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      { key: "all", label: "All Tests" },
+                      { key: "scheduled", label: "Published" },
+                      { key: "drafts", label: "Drafts" },
+                    ] as const
+                  ).map((tab) => (
+                    <Button
+                      key={tab.key}
+                      type="button"
+                      size="sm"
+                      variant={testFilter === tab.key ? "default" : "outline"}
+                      className="h-7 text-xs px-2.5"
+                      onClick={() => setTestFilter(tab.key)}
+                    >
+                      {tab.label}
+                    </Button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2 min-w-0 sm:max-w-[260px] w-full">
+                  <Label className="text-xs whitespace-nowrap text-muted-foreground">Import Into:</Label>
+                  <Select value={targetSectionId} onValueChange={setTargetSectionId}>
+                    <SelectTrigger className="w-full h-8 text-xs bg-background">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper" className="z-[60]">
+                      {sections.map((s) => (
+                        <SelectItem key={s.id} value={s.id} className="text-xs">
+                          {s.name}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={PRESERVE_SECTIONS_VALUE} className="text-xs font-medium text-primary">
+                        Match / create original sections
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
 
@@ -4039,7 +4213,7 @@ function ReusePastQuestionsSheet({
                         <SelectTrigger className="w-full h-8 text-xs bg-background">
                           <SelectValue />
                         </SelectTrigger>
-                        <SelectContent>
+                        <SelectContent position="popper" className="z-[60]">
                           {sections.map((s) => (
                             <SelectItem key={s.id} value={s.id} className="text-xs">
                               {s.name}
@@ -4047,7 +4221,7 @@ function ReusePastQuestionsSheet({
                           ))}
                           {selectedDetail.sections.length > 0 && (
                             <SelectItem value={PRESERVE_SECTIONS_VALUE} className="text-xs font-medium text-primary">
-                              Keep original sections ({selectedDetail.sections.length})
+                              Match / create original sections ({selectedDetail.sections.length})
                             </SelectItem>
                           )}
                         </SelectContent>
@@ -4061,7 +4235,7 @@ function ReusePastQuestionsSheet({
                           <SelectTrigger className="w-full h-8 text-xs bg-background">
                             <SelectValue />
                           </SelectTrigger>
-                          <SelectContent>
+                          <SelectContent position="popper" className="z-[60]">
                             <SelectItem value="all" className="text-xs">
                               All source sections ({selectedDetail.questions.length})
                             </SelectItem>
@@ -4305,8 +4479,11 @@ function ReusePastQuestionsSheet({
               type="button"
               onClick={handleConfirmImport}
               disabled={selectedItems.length === 0 || isLoadingQuestions}
+              className="max-w-full"
             >
-              Import {selectedItems.length} Question{selectedItems.length !== 1 ? "s" : ""}
+              <span className="truncate">
+                Import {selectedItems.length} Question{selectedItems.length !== 1 ? "s" : ""} → {targetSectionLabel}
+              </span>
             </Button>
           )}
         </SheetFooter>

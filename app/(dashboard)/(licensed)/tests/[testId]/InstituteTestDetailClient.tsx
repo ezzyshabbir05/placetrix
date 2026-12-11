@@ -1652,7 +1652,7 @@ interface Props {
   serverNow: string
   onToggleMarks?: () => Promise<void>
   onToggleResults?: () => Promise<void>
-  onTogglePublish?: () => Promise<void>
+  onTogglePublish?: () => Promise<{ error?: string } | void>
   onDeleteTest?: () => Promise<void>
   onDeleteAttempt?: (attemptId: string) => Promise<void>
   onClearAllAttempts?: () => Promise<void>
@@ -1825,7 +1825,14 @@ export function InstituteTestDetailClient({
             <DropdownMenuSeparator />
 
             <DropdownMenuItem
-              onClick={() => run("togglePublish", onTogglePublish)}
+              onClick={() => run("togglePublish", async () => {
+                const res = await onTogglePublish?.()
+                if (res && typeof res === "object" && "error" in res && res.error) {
+                  toast.error(res.error)
+                  return
+                }
+                toast.success(`Test is now ${test.status === "draft" ? "published" : "drafted"}`)
+              })}
               disabled={anyLoading}
             >
               {isLoading("togglePublish") ? (
@@ -2012,7 +2019,11 @@ export function InstituteTestDetailClient({
               toast.success(`Answer key is now ${!test.results_available ? "visible" : "hidden"} to candidates`)
             })}
             onTogglePublish={() => run("togglePublish", async () => {
-              await onTogglePublish?.()
+              const res = await onTogglePublish?.()
+              if (res && typeof res === "object" && "error" in res && res.error) {
+                toast.error(res.error)
+                return
+              }
               toast.success(`Test is now ${test.status === "draft" ? "published" : "drafted"}`)
             })}
             isToggleMarksLoading={isLoading("toggleMarks")}

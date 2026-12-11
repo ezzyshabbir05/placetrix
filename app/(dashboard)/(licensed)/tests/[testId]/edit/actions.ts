@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { getUserProfile } from "@/lib/supabase/profile"
 import { getFriendlyErrorMessage } from "@/lib/errors"
 import { GoogleGenAI } from "@google/genai"
+import { validateTestSubmission, type TestSaveActionResult } from "./validation"
 
 // --- Shared types ---
 export type SettingsForm = {
@@ -392,7 +393,12 @@ export async function saveDraftAction(
   questions: LocalQuestion[],
   sections: LocalSection[],
   folderId?: string
-): Promise<void> {
+): Promise<TestSaveActionResult> {
+  const validationErr = validateTestSubmission("draft", settings, questions, sections)
+  if (validationErr) {
+    return { error: validationErr.message }
+  }
+
   const profile = await requireTestManager()
   const supabase = await createClient()
 
@@ -405,11 +411,18 @@ export async function saveDraftAction(
       .eq("institute_id", profile.institute_id)
 
     if (cohortError || !cohorts || cohorts.length !== settings.cohort_ids.length) {
-      throw new Error("Invalid cohorts selected.")
+      return { error: "Invalid cohorts selected." }
     }
   }
 
-  await saveTestToDb(testId, profile.id, settings, questions, sections, "draft")
+  try {
+    await saveTestToDb(testId, profile.id, settings, questions, sections, "draft")
+  } catch (err: unknown) {
+    return {
+      error: getFriendlyErrorMessage(err, "Failed to save draft. Please try again."),
+    }
+  }
+
   // Save cohort mappings for draft too (optional, replaces)
   await (supabase as any).from("test_cohorts").delete().eq("test_id", testId)
   if (settings.cohort_ids && settings.cohort_ids.length > 0) {
@@ -417,11 +430,11 @@ export async function saveDraftAction(
       settings.cohort_ids.map((cohortId) => ({ test_id: testId, cohort_id: cohortId }))
     )
   }
-  
+
   if (folderId) {
     await (supabase as any).from("tests").update({ folder_id: folderId }).eq("id", testId)
   }
-  
+
   revalidatePath("/tests")
 }
 
@@ -431,14 +444,13 @@ export async function publishTestAction(
   questions: LocalQuestion[],
   sections: LocalSection[],
   folderId?: string
-): Promise<void> {
-  const profile = await requireTestManager()
-  if (!settings.title.trim()) throw new Error("Title is required.")
-  if (questions.length === 0) throw new Error("Add at least one question.")
-  if (!settings.cohort_ids || settings.cohort_ids.length === 0) {
-    throw new Error("Please select at least one cohort before publishing this test.")
+): Promise<TestSaveActionResult> {
+  const validationErr = validateTestSubmission("publish", settings, questions, sections)
+  if (validationErr) {
+    return { error: validationErr.message }
   }
 
+  const profile = await requireTestManager()
   const supabase = await createClient()
 
   // Verify cohort IDs belong to caller's institute
@@ -448,21 +460,17 @@ export async function publishTestAction(
     .in("id", settings.cohort_ids)
     .eq("institute_id", profile.institute_id)
 
-  if (cohortError || !cohorts || cohorts.length !== settings.cohort_ids.length) {
-    throw new Error("Invalid cohorts selected.")
+  if (cohortError || !cohorts || cohorts.length !== (settings.cohort_ids?.length ?? 0)) {
+    return { error: "Invalid cohorts selected." }
   }
 
-  // Group G Correctness check: Ensure each question has at least one correct option (except essays)
-  for (let i = 0; i < questions.length; i++) {
-    const q = questions[i]
-    if (q.question_type === "essay") continue
-    const hasCorrect = q.options.some((o) => o.is_correct)
-    if (!hasCorrect) {
-      throw new Error(`Question ${i + 1} ("${q.question_text.slice(0, 40)}...") has no correct options defined. Please mark at least one option as correct.`)
+  try {
+    await saveTestToDb(testId, profile.id, settings, questions, sections, "published")
+  } catch (err: unknown) {
+    return {
+      error: getFriendlyErrorMessage(err, "Failed to publish test. Please try again."),
     }
   }
-
-  await saveTestToDb(testId, profile.id, settings, questions, sections, "published")
 
   // Replace test cohort mappings
   await (supabase as any).from("test_cohorts").delete().eq("test_id", testId)

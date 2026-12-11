@@ -127,7 +127,7 @@ export async function toggleResultsAction(testId: string): Promise<void> {
 // draft → published  or  published → draft.
 // Archived tests are not touched here.
 
-export async function togglePublishAction(testId: string): Promise<void> {
+export async function togglePublishAction(testId: string): Promise<{ error?: string } | void> {
   await requireAuth()
   await assertOwner(testId)
   const supabase = await createClient()
@@ -138,16 +138,56 @@ export async function togglePublishAction(testId: string): Promise<void> {
     .eq("id", testId)
     .maybeSingle()
 
-  if (current?.status === "archived") throw new Error("Cannot publish an archived test.")
+  if (current?.status === "archived") {
+    return { error: "Cannot publish an archived test." }
+  }
 
   const next = current?.status === "published" ? "draft" : "published"
+
+  if (next === "published") {
+    const [{ data: qRows, error: qErr }, { data: secRows, error: secErr }] = await Promise.all([
+      (supabase as any)
+        .from("test_questions")
+        .select("id, section_id")
+        .eq("test_id", testId),
+      (supabase as any)
+        .from("test_sections")
+        .select("id, name")
+        .eq("test_id", testId)
+        .order("order_index", { ascending: true }),
+    ])
+
+    if (qErr || secErr) {
+      return { error: "Could not verify test questions before publishing. Please try again." }
+    }
+
+    const questionsList: { id: string; section_id: string | null }[] = qRows ?? []
+    if (questionsList.length === 0) {
+      return {
+        error: "Cannot publish an empty test. Edit the test and add at least one question first.",
+      }
+    }
+
+    const sectionsList: { id: string; name: string }[] = secRows ?? []
+    if (sectionsList.length > 0) {
+      const populatedIds = new Set(questionsList.map((q) => q.section_id).filter(Boolean))
+      const emptySection = sectionsList.find((s) => !populatedIds.has(s.id))
+      if (emptySection) {
+        return {
+          error: `Section "${emptySection.name}" has no questions. Edit the test to add questions or remove the empty section before publishing.`,
+        }
+      }
+    }
+  }
 
   const { error } = await (supabase as any)
     .from("tests")
     .update({ status: next })
     .eq("id", testId)
 
-  if (error) throw new Error(getFriendlyErrorMessage(error, "Failed to update test status. Please try again."))
+  if (error) {
+    return { error: getFriendlyErrorMessage(error, "Failed to update test status. Please try again.") }
+  }
   revalidatePath(`/tests/${testId}`)
   revalidatePath("/tests")
 }

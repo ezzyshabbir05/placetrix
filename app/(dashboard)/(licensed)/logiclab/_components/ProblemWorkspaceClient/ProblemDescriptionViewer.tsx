@@ -16,7 +16,42 @@ import "prismjs/components/prism-javascript";
 import "prismjs/components/prism-typescript";
 import "prismjs/components/prism-csharp";import { Lock } from "lucide-react";
 
-export function ProblemDescriptionViewer({ content, isSpoilerMode = false }: { content: string; isSpoilerMode?: boolean }) {
+function stripBakedInExamples(markdown: string): string {
+  // Remove standalone `### Example ...` sections without cutting off trailing sections
+  // such as `### Constraints`, `**Constraints:**`, or `### Follow-up` when present.
+  return markdown
+    .replace(
+      /(?:^|\n)[ \t]*(?:#{1,6}[ \t]*|\*\*[ \t]*)?Examples?(?:[ \t]+\d+)?(?:\*\*)?[ \t]*:?[ \t]*(?=\r?\n)[\s\S]*?(?=(?:\r?\n[ \t]*(?:#{1,6}[ \t]+(?!Examples?\b)|\*\*[ \t]*(?:Constraints?|Notes?|Follow[- ]?up)\b)|$))/gi,
+      ""
+    )
+    .trim();
+}
+
+function prettifyOperatorsOutsideCodeFences(markdown: string): string {
+  // Keep code inside language-tagged fences intact so solution notes aren't altered.
+  return markdown
+    .split(/(```[a-zA-Z0-9_+-]+\r?\n[\s\S]*?```)/g)
+    .map((segment, index) => {
+      if (index % 2 === 1) return segment;
+      return segment
+        .replace(/[ \t]*<=[ \t]*/g, " ≤ ")
+        .replace(/[ \t]*>=[ \t]*/g, " ≥ ")
+        .replace(/[ \t]*!=[ \t]*/g, " ≠ ")
+        .replace(/[ \t]*->[ \t]*/g, " → ")
+        .replace(/[ \t]*==[ \t]*/g, " ＝ ");
+    })
+    .join("");
+}
+
+export function ProblemDescriptionViewer({
+  content,
+  isSpoilerMode = false,
+  stripExamples = false,
+}: {
+  content: string;
+  isSpoilerMode?: boolean;
+  stripExamples?: boolean;
+}) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -25,20 +60,8 @@ export function ProblemDescriptionViewer({ content, isSpoilerMode = false }: { c
 
   if (!content) return null;
 
-  // Strip baked-in examples to prevent duplication with sampleTestCases
-  let cleanDesc = content;
-  const exampleMatch = cleanDesc.match(/(?:\n|^)(?:###\s*)?(?:\*\*)?Example(?:\s+1)?(?:\*\*)?[:\s]*(?:\n|-)/i);
-  if (exampleMatch && exampleMatch.index !== undefined) {
-    cleanDesc = cleanDesc.substring(0, exampleMatch.index).trim();
-  }
-
-  // Replace custom operators to maintain backward compatibility
-  const formattedContent = cleanDesc
-    .replace(/<=/g, " ≤ ")
-    .replace(/>=/g, " ≥ ")
-    .replace(/!=/g, " ≠ ")
-    .replace(/->/g, " → ")
-    .replace(/==/g, " ＝ ");
+  const cleanDesc = stripExamples ? stripBakedInExamples(content) : content;
+  const formattedContent = prettifyOperatorsOutsideCodeFences(cleanDesc);
 
   return (
     <div className={cn('text-zinc-800 dark:text-zinc-200', 'leading-relaxed', 'text-sm', 'space-y-4', 'font-sans', 'markdown-body')}>

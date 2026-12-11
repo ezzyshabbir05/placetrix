@@ -81,7 +81,7 @@ export function DescriptionTab({
 
         {/* Markdown Description */}
         <div className="text-sm text-foreground/90 leading-relaxed">
-          <ProblemDescriptionViewer content={problem.description} />
+          <ProblemDescriptionViewer content={problem.description} stripExamples />
         </div>
 
         {/* Sample Test Cases using standardized shadcn Cards */}
