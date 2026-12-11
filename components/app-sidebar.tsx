@@ -87,6 +87,7 @@ const NAV_MAIN: Record<AccountType, NavItem[]> = {
     { title: "Users", url: "/users", icon: Users },
     { title: "Cohorts", url: "/cohorts", icon: FolderKanban },
     { title: "Tests", url: "/tests", icon: ClipboardCheck },
+    { title: "LogicLab", url: "/logiclab/admin", icon: Terminal },
     { title: "Events", url: "/events", icon: Calendar },
     { title: "Opportunities", url: "/opportunities", icon: Briefcase },
     { title: "Companies", url: "/companies", icon: Building2 },

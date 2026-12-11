@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client"
+import { computeStreaksFromDates, getUTCTodayAndYesterday } from "@/lib/logiclab/streak"
 import type { CalendarCell } from "@/app/(dashboard)/(licensed)/logiclab/_components/LogicLabStatsCards"
 
 export interface Problem {
@@ -164,11 +165,8 @@ export async function fetchProblemsDirectClient({
 export async function fetchLogicLabDashboardData(userId: string): Promise<LogicLabDashboardData> {
   const supabase = createClient() as any
   const today = new Date()
-  const todayStr = today.toISOString().split("T")[0]
-  const yesterdayDate = new Date(today.getTime() - 24 * 60 * 60 * 1000)
-  const yesterdayStr = yesterdayDate.toISOString().split("T")[0]
-  const cutOffDate20Weeks = new Date(today.getTime() - 140 * 24 * 60 * 60 * 1000)
-  const cutOffStr20Weeks = cutOffDate20Weeks.toISOString().split("T")[0]
+  const { todayStr, yesterdayStr } = getUTCTodayAndYesterday()
+  const cutOffStr20Weeks = new Date(today.getTime() - 140 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
 
   const [
     problemsRes,
@@ -198,7 +196,7 @@ export async function fetchLogicLabDashboardData(userId: string): Promise<LogicL
       .maybeSingle(),
     supabase
       .from("logiclab_user_stats")
-      .select("current_streak, longest_streak")
+      .select("current_streak, longest_streak, last_solve_date")
       .eq("user_id", userId)
       .maybeSingle(),
     supabase
@@ -289,49 +287,19 @@ export async function fetchLogicLabDashboardData(userId: string): Promise<LogicL
     }
   }
 
-  // Calculate Streaks
-  const sortedDates = Array.from(allActiveDates.keys()).sort((a, b) => b.localeCompare(a))
-  let currentStreak = 0
-  let maxStreak = 0
-
-  if (sortedDates.length > 0) {
-    const ascDates = [...sortedDates].reverse()
-    let prevDate: Date | null = null
-    let tempStreak = 0
-
-    for (const dStr of ascDates) {
-      const currentDate = new Date(dStr)
-      if (!prevDate) {
-        tempStreak = 1
-      } else {
-        const diffTime = Math.abs(currentDate.getTime() - prevDate.getTime())
-        const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24))
-        if (diffDays <= 1) {
-          tempStreak++
-        } else {
-          if (tempStreak > maxStreak) maxStreak = tempStreak
-          tempStreak = 1
-        }
-      }
-      prevDate = currentDate
-    }
-    if (tempStreak > maxStreak) maxStreak = tempStreak
-
-    const hasActiveStreak = allActiveDates.has(todayStr) || allActiveDates.has(yesterdayStr)
-    if (hasActiveStreak) {
-      const checkDate = allActiveDates.has(todayStr) ? new Date(today) : new Date(yesterdayDate)
-      let checkStr = checkDate.toISOString().split("T")[0]
-      while (allActiveDates.has(checkStr)) {
-        currentStreak++
-        checkDate.setDate(checkDate.getDate() - 1)
-        checkStr = checkDate.toISOString().split("T")[0]
-      }
-    }
-  }
+  // Calculate Streaks cleanly using IST calendar dates
+  const activeDatesSet = new Set<string>(allActiveDates.keys())
+  let { currentStreak, maxStreak } = computeStreaksFromDates(activeDatesSet, todayStr, yesterdayStr)
 
   const dbStats = userStatsRes.data
   if (dbStats) {
-    if (typeof dbStats.current_streak === "number" && dbStats.current_streak > currentStreak) {
+    const isDbStreakActive =
+      dbStats.last_solve_date === todayStr || dbStats.last_solve_date === yesterdayStr
+    if (
+      isDbStreakActive &&
+      typeof dbStats.current_streak === "number" &&
+      dbStats.current_streak > currentStreak
+    ) {
       currentStreak = dbStats.current_streak
     }
     if (typeof dbStats.longest_streak === "number" && dbStats.longest_streak > maxStreak) {

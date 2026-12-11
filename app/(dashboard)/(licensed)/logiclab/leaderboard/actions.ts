@@ -1,6 +1,8 @@
 "use server"
 
 import { createClient as createServerClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
+import { computeStreaksFromDates, getISTDateString, getISTTodayAndYesterday } from "@/lib/logiclab/streak"
 import { unstable_cache } from "next/cache"
 
 export interface LeaderboardEntry {
@@ -57,6 +59,7 @@ async function _leaderboardQuery(instituteId: string, page: number): Promise<{ d
       medium_solved,
       hard_solved,
       current_streak,
+      last_solve_date,
       profiles!inner(
         id,
         first_name,
@@ -139,15 +142,44 @@ async function _leaderboardQuery(instituteId: string, page: number): Promise<{ d
     })
   }
 
-  // 2. Fetch academic details (course and year) and latest badges for ranked users
+  // 2. Fetch academic details, live IST streaks, and latest badges for ranked users
   const userIds = rankedData.map((u: any) => u.id)
   if (userIds.length > 0) {
-    // Academic details
-    const { data: academicData } = await supabase
-      .from('candidate_academic_details')
-      .select('profile_id, passout_year, course:institute_courses(course_name)')
-      .in('profile_id', userIds)
-      
+    const adminSupabase = createAdminClient() as any
+    const { todayStr, yesterdayStr } = getISTTodayAndYesterday()
+
+    const [
+      { data: academicData },
+      { data: regSubs },
+      { data: dailySubs },
+      { data: overrides },
+      { data: userBadgesData },
+    ] = await Promise.all([
+      supabase
+        .from('candidate_academic_details')
+        .select('profile_id, passout_year, course:institute_courses(course_name)')
+        .in('profile_id', userIds),
+      adminSupabase
+        .from('logiclab_problem_submissions')
+        .select('user_id, created_at')
+        .in('user_id', userIds)
+        .range(0, 4999),
+      adminSupabase
+        .from('logiclab_daily_challenge_submissions')
+        .select('user_id, created_at')
+        .in('user_id', userIds)
+        .range(0, 4999),
+      adminSupabase
+        .from('user_streak_overrides')
+        .select('user_id, activity_date')
+        .in('user_id', userIds),
+      supabase
+        .from('user_badges')
+        .select('user_id, earned_at, logiclab_badges(id, name, icon_name)')
+        .in('user_id', userIds)
+        .order('earned_at', { ascending: false }),
+    ])
+
     if (academicData) {
       const academicMap: Record<string, { course_name?: string, passout_year?: number }> = {}
       for (const row of academicData) {
@@ -156,7 +188,7 @@ async function _leaderboardQuery(instituteId: string, page: number): Promise<{ d
           passout_year: row.passout_year
         }
       }
-      
+
       for (const user of rankedData) {
         if (academicMap[user.id]) {
           user.course_name = academicMap[user.id].course_name
@@ -165,12 +197,33 @@ async function _leaderboardQuery(instituteId: string, page: number): Promise<{ d
       }
     }
 
-    // Latest earned badge
-    const { data: userBadgesData } = await supabase
-      .from('user_badges')
-      .select('user_id, earned_at, logiclab_badges(id, name, icon_name)')
-      .in('user_id', userIds)
-      .order('earned_at', { ascending: false })
+    // Recompute live IST current_streak for ranked users
+    const datesByUser = new Map<string, Set<string>>()
+    const addDate = (uid: string, dStr: string) => {
+      let s = datesByUser.get(uid)
+      if (!s) { s = new Set<string>(); datesByUser.set(uid, s) }
+      s.add(dStr)
+    }
+    for (const r of [...(regSubs || []), ...(dailySubs || [])]) {
+      if (r.user_id && r.created_at) addDate(r.user_id, getISTDateString(r.created_at))
+    }
+    for (const o of overrides || []) {
+      if (o.user_id && o.activity_date) addDate(o.user_id, String(o.activity_date).slice(0, 10))
+    }
+    const dbLastSolveMap = new Map<string, string | null>(
+      (statsData || []).map((row: any) => [row.user_id, row.last_solve_date ?? null])
+    )
+    for (const user of rankedData) {
+      const activeSet = datesByUser.get(user.id)
+      const lastSolve = dbLastSolveMap.get(user.id)
+      const isDbActive = lastSolve === todayStr || lastSolve === yesterdayStr
+      if (activeSet) {
+        const { currentStreak } = computeStreaksFromDates(activeSet, todayStr, yesterdayStr)
+        user.current_streak = isDbActive ? Math.max(currentStreak, user.current_streak || 0) : currentStreak
+      } else {
+        user.current_streak = isDbActive ? (user.current_streak || 0) : 0
+      }
+    }
 
     if (userBadgesData) {
       const latestBadgeMap: Record<string, { id: string; name: string; icon_name: string }> = {}

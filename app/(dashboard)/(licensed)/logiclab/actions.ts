@@ -1,5 +1,6 @@
 "use server"
 
+import { Permissions } from "@/lib/permissions"
 import { createClient as createServerClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getUserProfile } from "@/lib/supabase/profile"
@@ -530,13 +531,13 @@ export async function formatCodeAction(code: string, language: string): Promise<
 
 export async function seedProblemsAction(problemsPayload: any[]) {
   const profile = await getUserProfile();
-  if (!profile || profile.account_type !== "admin") {
-    throw new Error("Forbidden: admin only");
+  if (!profile || !Permissions.canAccessLogicLabAdmin(profile.account_type)) {
+    throw new Error("Forbidden: admin or TPO only");
   }
   const problems: any[] = Array.isArray(problemsPayload) ? problemsPayload : [];
   if (problems.length === 0) throw new Error("No problems provided");
 
-  const supabase = (await createServerClient()) as any;
+  const supabase = createAdminClient() as any;
   const { data: existing } = await supabase.from("logiclab_problems").select("title");
   const existingTitles = new Set((existing || []).map((p: any) => p.title.trim().toLowerCase()));
 
@@ -551,17 +552,24 @@ export async function seedProblemsAction(problemsPayload: any[]) {
     .select("id, title");
 
   if (error) throw new Error(error.message);
+
+  const { revalidatePath } = await import("next/cache");
+  try {
+    revalidatePath("/logiclab", "page");
+    revalidatePath("/logiclab/admin", "page");
+  } catch {}
+
   return { message: `Successfully seeded ${inserted.length} problems!`, inserted: inserted.length, skipped: problems.length - toInsert.length };
 }
 
 export async function updateProblemAction(problemId: string, data: any) {
   const profile = await getUserProfile();
-  if (!profile || profile.account_type !== "admin") {
-    throw new Error("Forbidden: admin only");
+  if (!profile || !Permissions.canAccessLogicLabAdmin(profile.account_type)) {
+    throw new Error("Forbidden: admin or TPO only");
   }
   if (!problemId || !data) throw new Error("Missing problemId or data");
 
-  const supabase = (await createServerClient()) as any;
+  const supabase = createAdminClient() as any;
   const { data: updated, error } = await supabase
     .from("logiclab_problems")
     .update(data)
@@ -579,6 +587,38 @@ export async function updateProblemAction(problemId: string, data: any) {
   } catch {}
 
   return { data: updated[0] };
+}
+
+export async function deleteProblemAction(problemId: string) {
+  const profile = await getUserProfile();
+  if (!profile || !Permissions.canAccessLogicLabAdmin(profile.account_type)) {
+    throw new Error("Forbidden: admin or TPO only");
+  }
+  if (!problemId) throw new Error("Missing problemId");
+
+  const supabase = createAdminClient() as any;
+
+  // Clean up dependent records before deleting the problem
+  await supabase.from("logiclab_daily_challenges").delete().eq("problem_id", problemId);
+  await supabase.from("logiclab_problem_submissions").delete().eq("problem_id", problemId);
+  await supabase.from("logiclab_user_solved_problems").delete().eq("problem_id", problemId);
+
+  const { error } = await supabase
+    .from("logiclab_problems")
+    .delete()
+    .eq("id", problemId);
+
+  if (error) throw new Error(error.message);
+
+  const { revalidatePath, revalidateTag } = await import("next/cache");
+  try {
+    revalidatePath("/logiclab", "page");
+    revalidatePath("/logiclab/admin", "page");
+    // @ts-ignore
+    revalidateTag(`problem-exec-${problemId}`);
+  } catch {}
+
+  return { success: true };
 }
 
 // ─── Run Code Action ───────────────────────────────────────────────────────────

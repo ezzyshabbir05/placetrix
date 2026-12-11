@@ -9,8 +9,8 @@ export default async function LogicLabLayout({
   const profile = await getUserProfile()
   if (!profile) redirect("/auth/login")
 
-  // Block institute primary and TPO from LogicLab; staff can access
-  if (profile.account_type === "institute_primary" || profile.account_type === "institute_placement_officer") {
+  // Block institute primary from LogicLab; TPO, staff, candidate, and admin can access
+  if (profile.account_type === "institute_primary") {
     redirect("/home")
   }
 

@@ -71,4 +71,11 @@ export const Permissions = {
    */
   isAdminOrPrimary: (t: AccountType): boolean =>
     t === "admin" || t === "institute_primary",
+
+  /**
+   * Can access the LogicLab Admin Center (/logiclab/admin).
+   * Platform super-admin and TPO officers can view/manage it.
+   */
+  canAccessLogicLabAdmin: (t: AccountType): boolean =>
+    t === "admin" || t === "institute_placement_officer",
 } as const;

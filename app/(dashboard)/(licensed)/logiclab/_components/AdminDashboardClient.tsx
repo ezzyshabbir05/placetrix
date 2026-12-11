@@ -1,32 +1,29 @@
 "use client"
 
-import { seedProblemsAction } from "../actions"
-import React, { useState, useCallback, useMemo } from "react"
+import { deleteProblemAction, seedProblemsAction } from "../actions"
+import React, { useState, useCallback, useMemo, useEffect } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { startNavigationProgress } from "@/components/ui/navigation-progress"
 import {
-  Code,
   Plus,
   Trash2,
   Search,
-  Activity,
-  Cpu,
   AlertTriangle,
   BookOpen,
-  Tag,
   Upload,
   Sparkles,
-  ChevronRight,
   Loader2,
   Pencil,
   X,
-  LayoutDashboard,
+  Code2,
   Users,
+  CheckCircle2,
   Calendar,
+  Trophy,
+  ArrowRight,
 } from "lucide-react"
 import { toast } from "sonner"
-import { createClient } from "@/lib/supabase/client"
 import { AdminProblemEditorClient } from "./AdminProblemEditorClient"
 import { AdminStudentsTab, type StudentAdminRow } from "./AdminStudentsTab"
 import { AdminDailyChallengesTab, type DailyChallenge, type DailyChallengeTopSolver } from "./AdminDailyChallengesTab"
@@ -36,14 +33,23 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from "@/components/ui/empty"
 import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
-
 
 interface Problem {
   id: string
@@ -59,45 +65,12 @@ interface Problem {
 interface SubmissionLog {
   id: string
   status: string
-  runtime: number | null
-  memory: number | null
-  passed_count: number | null
-  total_count: number | null
   language_id: number
   created_at: string
   problem_title: string
   student_name: string
   student_email: string
-}
-
-interface StudentStat {
-  user_id: string
-  student_name: string
-  student_email: string
-  solvedCount: number
-  attemptCount: number
-  solvedDifficultyCounts: {
-    Easy: number
-    Medium: number
-    Hard: number
-  }
-  solvedTags: Record<string, number>
-  recentSubmissions: {
-    id: string
-    created_at: string
-    status: string
-    problem_title: string
-    difficulty: string
-    language_id: number
-    passed_count?: number | null
-    total_count?: number | null
-    failed_test_case_info?: {
-      index: number
-      input: string
-      expected: string
-      actual: string
-    } | null
-  }[]
+  avatar_url?: string | null
 }
 
 interface TagStat {
@@ -106,8 +79,6 @@ interface TagStat {
   submissions: number
   accepted: number
   rate: number
-  studentsSolved: number
-  totalStudents: number
 }
 
 interface AnalyticsData {
@@ -115,112 +86,30 @@ interface AnalyticsData {
   totalSubmissions: number
   totalAccepted: number
   uniqueStudents: number
+  enrolledStudentsCount?: number
   difficultyCounts: {
     Easy: number
     Medium: number
     Hard: number
   }
   languageCounts: Record<string, number>
-  successTimeline: { date: string; total: number; accepted: number }[]
-  problemStats: {
-    id: string
-    title: string
-    difficulty: string
-    submissions: number
-    accepted: number
-    rate: number
-  }[]
-  studentStats?: StudentStat[]
   tagStats?: TagStat[]
 }
 
-const DIFFICULTY_COLORS: Record<string, string> = {
-  Easy: "bg-emerald-100/80 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-400 border-transparent",
-  Medium: "bg-amber-100/80 text-amber-700 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-400 border-transparent",
-  Hard: "bg-rose-100/80 text-rose-700 hover:bg-rose-100 dark:bg-rose-500/15 dark:text-rose-400 border-transparent",
+const DIFFICULTY_STYLES: Record<string, string> = {
+  Easy: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+  Medium: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+  Hard: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
 }
-
 
 const LANG_NAMES: Record<number, string> = {
   71: "Python",
   63: "JavaScript",
+  74: "TypeScript",
   54: "C++",
   62: "Java",
 }
 
-// Helper to render verbose diagnostics for failed test cases
-function SubmissionDiagnostics({ sub }: { sub: any }) {
-  if (sub.status === "Accepted") return null
-
-  let failedInfo = sub.failed_test_case_info
-  if (typeof failedInfo === "string") {
-    try {
-      failedInfo = JSON.parse(failedInfo)
-    } catch {
-      failedInfo = null
-    }
-  }
-
-  if (!failedInfo) return null
-
-  const isWA = sub.status === "Wrong Answer"
-
-  return (
-    <div className="mt-1.5 p-3 bg-rose-500/5 dark:bg-rose-500/10 border border-rose-500/10 dark:border-rose-500/20 rounded-lg text-xs space-y-2 select-text">
-      <div className="flex items-center justify-between select-none">
-        <span className="font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider text-[9px] flex items-center gap-1">
-          <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
-          Diagnostics: {sub.status}
-        </span>
-        {sub.passed_count !== null && sub.total_count !== null && (
-          <span className="text-[9px] text-muted-foreground/80 font-mono">
-            Passed {sub.passed_count}/{sub.total_count} cases
-          </span>
-        )}
-      </div>
-
-      <div className="space-y-1.5 text-[10px] font-mono leading-relaxed bg-black/40 p-2.5 border border-border/50 rounded-md text-foreground">
-        {failedInfo.index && (
-          <div>
-            <span className="text-muted-foreground/60 font-semibold font-mono">Failing Test Case:</span>{" "}
-            <span className="text-foreground font-bold font-mono">#{failedInfo.index}</span>
-          </div>
-        )}
-
-        {failedInfo.input && failedInfo.input !== "(hidden)" && (
-          <div>
-            <span className="text-muted-foreground/60 font-semibold block mb-0.5">Input Parameters:</span>{" "}
-            <code className="text-foreground/90 bg-muted px-1 rounded block max-h-16 overflow-y-auto whitespace-pre-wrap py-0.5">{failedInfo.input}</code>
-          </div>
-        )}
-
-        {isWA && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1.5 pt-1.5 border-t border-border/20">
-            <div>
-              <span className="text-emerald-500/80 font-semibold block mb-0.5">Expected Output:</span>
-              <code className="text-emerald-400 bg-emerald-950/20 border border-emerald-500/10 px-1 rounded block whitespace-pre-wrap max-h-20 overflow-y-auto py-0.5">{failedInfo.expected}</code>
-            </div>
-            <div>
-              <span className="text-rose-500/80 font-semibold block mb-0.5">Actual Received:</span>
-              <code className="text-rose-400 bg-rose-950/20 border border-rose-500/10 px-1 rounded block whitespace-pre-wrap max-h-20 overflow-y-auto py-0.5">{failedInfo.actual}</code>
-            </div>
-          </div>
-        )}
-
-        {!isWA && failedInfo.actual && (
-          <div className="mt-1.5 pt-1.5 border-t border-border/20">
-            <span className="text-rose-500/80 font-semibold block mb-0.5">Error/Output diagnostics:</span>
-            <pre className="mt-0.5 p-2 rounded bg-background/50 border border-border/30 text-rose-400 font-mono text-[9px] whitespace-pre-wrap max-h-32 overflow-y-auto leading-relaxed">
-              {failedInfo.actual}
-            </pre>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// ── Onboarding Banner shown when DB is empty ──
 function OnboardingBanner({
   onImport,
   onSeed,
@@ -231,50 +120,30 @@ function OnboardingBanner({
   isSeeding: boolean
 }) {
   return (
-    <Card className="border border-emerald-500/20 bg-emerald-500/5 hover:border-emerald-500/30 shadow-none rounded-2xl p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center gap-5">
-      <div className="h-12 w-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
-        <Sparkles className="h-6 w-6 text-emerald-500 dark:text-emerald-400" />
-      </div>
-      <div className="flex-1 min-w-0">
-        <h2 className="text-sm font-bold text-foreground mb-1">Your curriculum library is empty</h2>
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          10 pre-built challenges are bundled with your project in{" "}
-          <code className="text-emerald-500 dark:text-emerald-400 font-mono text-[11px] bg-background px-1.5 py-0.5 rounded border border-border">
-            problems_import.json
-          </code>
-          . Click <strong className="text-foreground">Quick Seed</strong> to load them instantly, or use the manual import flow below.
-        </p>
-      </div>
-      <div className="flex items-center gap-2 shrink-0 w-full md:w-auto">
-        <Button
-          onClick={onSeed}
-          disabled={isSeeding}
-          size="sm"
-          variant="default"
-          className="flex-1 md:flex-none flex items-center gap-2"
-        >
-          {isSeeding ? (
-            <>
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Seeding...
-            </>
-          ) : (
-            <>
-              <Sparkles className="h-3.5 w-3.5" />
-              Quick Seed
-            </>
-          )}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onImport}
-          className="flex-1 md:flex-none flex items-center gap-2"
-        >
-          <Upload className="h-3.5 w-3.5" />
-          Manual Import
-        </Button>
-      </div>
+    <Card className="shadow-none border-emerald-500/25 bg-emerald-500/5">
+      <CardContent className="p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="size-10 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
+            <Sparkles className="size-5 text-emerald-500" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Your curriculum library is empty</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Load starter challenges instantly from <code>problems_import.json</code>, or create problems manually.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button onClick={onSeed} disabled={isSeeding} size="sm" className="gap-1.5">
+            {isSeeding ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+            {isSeeding ? "Seeding..." : "Quick Seed"}
+          </Button>
+          <Button variant="outline" size="sm" onClick={onImport} className="gap-1.5">
+            <Upload className="size-3.5" />
+            Import
+          </Button>
+        </div>
+      </CardContent>
     </Card>
   )
 }
@@ -282,11 +151,10 @@ function OnboardingBanner({
 export function AdminDashboardClient({
   problems: initialProblems,
   analytics,
-  recentSubmissions: initialRecentSubmissions,
+  recentSubmissions,
   students,
   dailyChallenges,
   dailyChallengeTopSolvers,
-  leaderboard,
 }: {
   problems: Problem[]
   analytics: AnalyticsData
@@ -294,24 +162,19 @@ export function AdminDashboardClient({
   students: StudentAdminRow[]
   dailyChallenges: DailyChallenge[]
   dailyChallengeTopSolvers: DailyChallengeTopSolver[]
-  leaderboard?: any[]
 }) {
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<"overview" | "problems" | "create" | "students" | "daily">("overview")
+  const [activeTab, setActiveTab] = useState<"overview" | "problems" | "students" | "daily" | "create">("overview")
   const [localProblems, setLocalProblems] = useState<Problem[]>(initialProblems)
-  const [recentSubmissions] = useState<SubmissionLog[]>(initialRecentSubmissions)
+
+  useEffect(() => {
+    setLocalProblems(initialProblems)
+  }, [initialProblems])
 
   const [problemSearch, setProblemSearch] = useState("")
   const [difficultyFilter, setDifficultyFilter] = useState("All")
-  const [selectedStudent, setSelectedStudent] = useState<StudentStat | null>(null)
-
-  const [tagPage, setTagPage] = useState(0)
-  const [tagPageSize, setTagPageSize] = useState(10)
-  const allTags = analytics.tagStats || []
-  const paginatedTags = useMemo(() => {
-    const start = tagPage * tagPageSize
-    return allTags.slice(start, start + tagPageSize)
-  }, [allTags, tagPage, tagPageSize])
+  const [problemPage, setProblemPage] = useState(0)
+  const [problemPageSize, setProblemPageSize] = useState(12)
 
   const [deletingProblemId, setDeletingProblemId] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -324,17 +187,10 @@ export function AdminDashboardClient({
     const tId = toast.loading("Loading problems_import.json...")
     try {
       const fileRes = await fetch("/problems_import.json")
-      if (!fileRes.ok) throw new Error("Could not fetch problems_import.json from server")
+      if (!fileRes.ok) throw new Error("Could not fetch problems_import.json")
       const problems = await fileRes.json()
-
-      toast.loading(`Seeding ${problems.length} problems into database...`, { id: tId })
-
-      const result = await seedProblemsAction(problems);
-
-      toast.success(
-        `Seeded ${result.inserted} problems! ${result.skipped > 0 ? `(${result.skipped} already existed)` : ""}`,
-        { id: tId }
-      )
+      const result = await seedProblemsAction(problems)
+      toast.success(`Seeded ${result.inserted} problems!`, { id: tId })
       router.refresh()
     } catch (err: any) {
       toast.error(err.message || "Failed to seed problems", { id: tId })
@@ -346,22 +202,10 @@ export function AdminDashboardClient({
   const handleConfirmDelete = async () => {
     if (!deletingProblemId) return
     setIsDeleting(true)
-    const tId = toast.loading("Permanently deleting problem and submissions...")
+    const tId = toast.loading("Deleting problem...")
     try {
-      const supabase = createClient()
-      const { error: subError } = await (supabase as any)
-        .from("logiclab_problem_submissions" as any)
-        .delete()
-        .eq("problem_id", deletingProblemId)
-      if (subError) throw new Error(subError.message)
-
-      const { error: probError } = await (supabase as any)
-        .from("logiclab_problems" as any)
-        .delete()
-        .eq("id", deletingProblemId)
-      if (probError) throw new Error(probError.message)
-
-      toast.success("Problem deleted successfully!", { id: tId })
+      await deleteProblemAction(deletingProblemId)
+      toast.success("Problem deleted", { id: tId })
       setLocalProblems((prev) => prev.filter((p) => p.id !== deletingProblemId))
       setDeletingProblemId(null)
       router.refresh()
@@ -372,669 +216,598 @@ export function AdminDashboardClient({
     }
   }
 
-  const filteredProblems = localProblems.filter((p) => {
-    const matchesSearch =
-      p.title.toLowerCase().includes(problemSearch.toLowerCase()) ||
-      p.tags?.some((t) => t.toLowerCase().includes(problemSearch.toLowerCase()))
-    const matchesDifficulty = difficultyFilter === "All" || p.difficulty === difficultyFilter
-    return matchesSearch && matchesDifficulty
-  })
+  const filteredProblems = useMemo(() => {
+    const q = problemSearch.trim().toLowerCase()
+    return localProblems.filter((p) => {
+      const matchesSearch =
+        !q ||
+        (p.title || "").toLowerCase().includes(q) ||
+        p.tags?.some((t) => (t || "").toLowerCase().includes(q))
+      const matchesDifficulty = difficultyFilter === "All" || p.difficulty === difficultyFilter
+      return matchesSearch && matchesDifficulty
+    })
+  }, [localProblems, problemSearch, difficultyFilter])
 
-  const totalSubmissions = analytics.totalSubmissions || 1
-  const acceptanceRate = ((analytics.totalAccepted / totalSubmissions) * 100).toFixed(1)
+  useEffect(() => {
+    setProblemPage(0)
+  }, [problemSearch, difficultyFilter])
+
+  useEffect(() => {
+    const maxPage = Math.max(0, Math.ceil(filteredProblems.length / problemPageSize) - 1)
+    if (problemPage > maxPage) {
+      setProblemPage(maxPage)
+    }
+  }, [filteredProblems.length, problemPage, problemPageSize])
+
+  const paginatedProblems = useMemo(() => {
+    const start = problemPage * problemPageSize
+    return filteredProblems.slice(start, start + problemPageSize)
+  }, [filteredProblems, problemPage, problemPageSize])
+
+  const acceptanceRate = analytics.totalSubmissions > 0
+    ? ((analytics.totalAccepted / analytics.totalSubmissions) * 100).toFixed(1)
+    : "0.0"
+
+  const activeStudentsCount = useMemo(
+    () => students.filter((s) => s.solved_count > 0).length,
+    [students]
+  )
+
+  const languageTotal = useMemo(
+    () => Object.values(analytics.languageCounts || {}).reduce((sum, n) => sum + n, 0),
+    [analytics.languageCounts]
+  )
+
+  const topPerformers = useMemo(
+    () =>
+      [...students]
+        .filter((s) => s.solved_count > 0)
+        .sort((a, b) => b.solved_count - a.solved_count || b.total_points - a.total_points)
+        .slice(0, 6),
+    [students]
+  )
+
+  const getInitials = (name: string) =>
+    name
+      .split(" ")
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase() || "S"
 
   const tabConfig = [
     { value: "overview", label: "Overview" },
+    { value: "problems", label: "Problems" },
     { value: "students", label: "Students" },
     { value: "daily", label: "Daily Challenges" },
-    { value: "problems", label: "Problems" },
     { value: "create", label: "Create / Import" },
   ] as const
 
-
   return (
-    <div className={cn('flex', 'flex-col', 'gap-6', 'px-4', 'py-6', 'md:px-8', 'md:py-8', 'mx-auto', 'w-full')}>
-
-      {/* ── Tabs and Headers ── */}
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
-        <div className="space-y-6">
-
-          <div className={cn('flex', 'flex-col', 'sm:flex-row', 'sm:items-center', 'sm:justify-between', 'gap-4', 'border-b', 'border-border/40', 'pb-4', 'select-none')}>
-            <div className={cn('flex', 'flex-col', 'gap-1')}>
-              <h1 className={cn('text-3xl', 'font-bold', 'font-cirka', 'tracking-tight', 'text-foreground')}>Admin Center</h1>
-              <p className={cn('text-sm', 'text-muted-foreground')}>
-                Manage challenges, track performance metrics, and oversee student diagnostics.
-              </p>
-            </div>
-            <div className={cn('overflow-x-auto', 'shrink-0', 'bg-muted/50', 'p-1', 'rounded-xl')}>
-              <TabsList className={cn('inline-flex', 'h-8', 'gap-1', 'bg-transparent', 'p-0')}>
-                {tabConfig.map(({ value, label }) => (
-                  <TabsTrigger
-                    key={value}
-                    value={value}
-                    className={cn('rounded-lg', 'px-4', 'h-7', 'text-xs', 'font-medium', 'tracking-tight', 'data-[state=active]:bg-background', 'data-[state=active]:text-foreground', 'data-[state=active]:shadow-sm', 'transition-all')}
-                  >
-                    {label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </div>
+    <div className="flex flex-col gap-6 px-4 py-6 md:px-8 md:py-8 w-full">
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full space-y-6">
+        {/* Top Header */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b pb-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">LogicLab</h1>
+            <p className="text-sm text-muted-foreground">
+              Manage coding problems, student progress, and daily challenges.
+            </p>
           </div>
 
+          <div className="overflow-x-auto">
+            <TabsList className="h-9">
+              {tabConfig.map(({ value, label }) => (
+                <TabsTrigger key={value} value={value} className="text-xs px-3.5">
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+        </div>
 
-          {/* ── OVERVIEW TAB ── */}
-          <TabsContent value="overview" className="mt-0">
-            <div className="space-y-5 animate-in fade-in-50 duration-200">
+        {/* ── TAB 1: OVERVIEW ── */}
+        <TabsContent value="overview" className="mt-0 space-y-6">
+          {isEmpty && (
+            <OnboardingBanner
+              onImport={() => setActiveTab("create")}
+              onSeed={handleQuickSeed}
+              isSeeding={isSeeding}
+            />
+          )}
 
-              {/* Onboarding banner */}
-              {isEmpty && (
-                <OnboardingBanner
-                  onImport={() => setActiveTab("create")}
-                  onSeed={handleQuickSeed}
-                  isSeeding={isSeeding}
-                />
-              )}
-
-              {/* Executive Overview KPI Row */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <Card className="p-4 bg-background/40 backdrop-blur-sm rounded-lg border flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground font-medium">Curriculum Library</span>
-                    <span className="text-[10px] font-mono text-muted-foreground bg-muted/60 px-1.5 py-0.5 rounded">Challenges</span>
-                  </div>
-                  <div className="text-2xl font-bold font-mono text-foreground mt-2">{analytics.totalProblems}</div>
-                  <div className="mt-2 text-[11px] text-muted-foreground flex items-center justify-between font-mono">
-                    <span className="text-emerald-500 font-semibold">{analytics.difficultyCounts.Easy}E</span>
-                    <span>·</span>
-                    <span className="text-amber-500 font-semibold">{analytics.difficultyCounts.Medium}M</span>
-                    <span>·</span>
-                    <span className="text-rose-500 font-semibold">{analytics.difficultyCounts.Hard}H</span>
-                  </div>
-                  <div className="w-full bg-muted/50 rounded-full h-1 mt-1.5 overflow-hidden">
-                    <div className="bg-primary h-full rounded-full w-full" />
-                  </div>
-                </Card>
-
-                <Card className="p-4 bg-background/40 backdrop-blur-sm rounded-lg border flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground font-medium">Total Submissions</span>
-                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">{acceptanceRate}% AC</span>
-                  </div>
-                  <div className="text-2xl font-bold font-mono text-foreground mt-2">{analytics.totalSubmissions.toLocaleString()}</div>
-                  <div className="mt-2 text-[11px] text-muted-foreground flex items-center justify-between font-mono">
-                    <span>Accepted solves</span>
-                    <span className="font-semibold text-foreground">{analytics.totalAccepted}</span>
-                  </div>
-                  <div className="w-full bg-muted/50 rounded-full h-1 mt-1.5 overflow-hidden">
-                    <div
-                      className="bg-emerald-500 h-full rounded-full transition-all"
-                      style={{ width: `${Math.min(Number(acceptanceRate) || 0, 100)}%` }}
-                    />
-                  </div>
-                </Card>
-
-                <Card className="p-4 bg-background/40 backdrop-blur-sm rounded-lg border flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground font-medium">Enrolled Students</span>
-                    <span className="text-[10px] font-mono text-muted-foreground bg-muted/60 px-1.5 py-0.5 rounded">Cohort</span>
-                  </div>
-                  <div className="text-2xl font-bold font-mono text-foreground mt-2">{students.length}</div>
-                  <div className="mt-2 text-[11px] text-muted-foreground flex items-center justify-between">
-                    <span>Active in lab</span>
-                    <span className="font-mono font-semibold text-foreground">{students.filter(s => s.solved_count > 0).length} students</span>
-                  </div>
-                  <div className="w-full bg-muted/50 rounded-full h-1 mt-1.5 overflow-hidden">
-                    <div
-                      className="bg-primary h-full rounded-full transition-all"
-                      style={{ width: `${students.length > 0 ? (students.filter(s => s.solved_count > 0).length / students.length) * 100 : 0}%` }}
-                    />
-                  </div>
-                </Card>
-
-                <Card className="p-4 bg-background/40 backdrop-blur-sm rounded-lg border flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground font-medium">Topic Breadth</span>
-                    <span className="text-[10px] font-mono text-muted-foreground bg-muted/60 px-1.5 py-0.5 rounded">DSA Tags</span>
-                  </div>
-                  <div className="text-2xl font-bold font-mono text-foreground mt-2">{(analytics.tagStats || []).length}</div>
-                  <div className="mt-2 text-[11px] text-muted-foreground flex items-center justify-between">
-                    <span>Concept coverage</span>
-                    <span className="font-mono font-semibold text-foreground">100% active</span>
-                  </div>
-                  <div className="w-full bg-muted/50 rounded-full h-1 mt-1.5 overflow-hidden">
-                    <div className="bg-primary h-full rounded-full w-full" />
-                  </div>
-                </Card>
+          {/* 4 Balanced KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card className="px-4 py-3.5 shadow-none gap-1.5">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="font-medium">Problems</span>
+                <BookOpen className="size-4" />
               </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xl font-semibold font-mono tabular-nums">{analytics.totalProblems}</span>
+                <span className="text-xs text-muted-foreground font-mono truncate">
+                  {analytics.difficultyCounts.Easy}E · {analytics.difficultyCounts.Medium}M · {analytics.difficultyCounts.Hard}H
+                </span>
+              </div>
+            </Card>
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <Card className="px-4 py-3.5 shadow-none gap-1.5">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="font-medium">Submissions</span>
+                <CheckCircle2 className="size-4" />
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xl font-semibold font-mono tabular-nums">{analytics.totalSubmissions.toLocaleString()}</span>
+                <span className="text-xs text-muted-foreground font-mono truncate">
+                  {acceptanceRate}% accepted
+                </span>
+              </div>
+            </Card>
 
-                {/* Left Column (2/3 width): Concept Tag Analytics */}
-                <div className="lg:col-span-8">
-                  <Card className="min-w-0 flex flex-col relative py-0 bg-background/40 backdrop-blur-sm rounded-lg h-[540px]">
-                    <CardHeader className="p-4 pb-3 flex flex-row items-center justify-between border-b select-none shrink-0">
-                      <div className="space-y-0.5">
-                        <CardTitle className="text-sm font-semibold text-foreground">
-                          Topic Tag Performance
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          Acceptance rate and student completion by challenge topic.
-                        </CardDescription>
-                      </div>
-                      <span className="text-xs text-muted-foreground font-mono shrink-0">
-                        {analytics.totalProblems} problems · {(analytics.tagStats || []).length} tags
-                      </span>
-                    </CardHeader>
+            <Card className="px-4 py-3.5 shadow-none gap-1.5">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="font-medium">Active Students</span>
+                <Users className="size-4" />
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xl font-semibold font-mono tabular-nums">{activeStudentsCount}</span>
+                <span className="text-xs text-muted-foreground font-mono truncate">
+                  of {(analytics.enrolledStudentsCount ?? students.length).toLocaleString()}
+                </span>
+              </div>
+            </Card>
 
-                    <CardContent className="p-0 flex-1 overflow-hidden">
-                      {allTags.length > 0 ? (
-                        <div className="h-full overflow-y-auto scrollbar-thin">
-                          <Table className="min-w-full text-xs">
-                            <TableHeader className="sticky top-0 bg-background/95 backdrop-blur z-10 border-b border-border/50">
-                              <TableRow className="bg-muted/40 hover:bg-muted/40 border-b border-border/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider select-none">
-                                <TableHead className="px-4 py-2.5 font-semibold text-muted-foreground">Tag</TableHead>
-                                <TableHead className="px-4 py-2.5 text-center w-24 font-semibold text-muted-foreground">Problems</TableHead>
-                                <TableHead className="px-4 py-2.5 w-48 font-semibold text-muted-foreground">Completion</TableHead>
-                                <TableHead className="px-4 py-2.5 text-right w-24 font-semibold text-muted-foreground">Acceptance</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody className="divide-y divide-border/40 text-xs">
-                              {paginatedTags.map((tag, idx) => {
-                                let rateText = "text-muted-foreground/75"
-                                if (tag.submissions > 0) {
-                                  if (tag.rate >= 70) { rateText = "text-emerald-600 dark:text-emerald-400 font-bold" }
-                                  else if (tag.rate >= 40) { rateText = "text-amber-600 dark:text-amber-400 font-bold" }
-                                  else { rateText = "text-rose-600 dark:text-rose-400 font-bold" }
-                                }
+            <Card className="px-4 py-3.5 shadow-none gap-1.5">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="font-medium">Daily Challenges</span>
+                <Calendar className="size-4" />
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xl font-semibold font-mono tabular-nums">{dailyChallenges.length}</span>
+                <span className="text-xs text-muted-foreground font-mono truncate">
+                  scheduled
+                </span>
+              </div>
+            </Card>
+          </div>
 
-                                const totalStu = tag.totalStudents || 0
-                                const solvedStu = tag.studentsSolved || 0
-                                const stuPct = totalStu > 0 ? Math.round((solvedStu / totalStu) * 100) : 0
-                                const isEven = idx % 2 === 0
+          {/* 2-Column Redesigned Overview Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left: Top Performers (by Problems Solved) */}
+            <div className="lg:col-span-5">
+              <Card className="shadow-none flex flex-col">
+                <CardHeader className="px-5 py-4 pb-3 flex flex-row items-center justify-between space-y-0">
+                  <div>
+                    <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
+                      <Trophy className="size-4 text-amber-500" />
+                      Top Performers
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Students leading by problems solved
+                    </CardDescription>
+                  </div>
+                  {topPerformers.length > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setActiveTab("students")}
+                      className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+                    >
+                      All <ArrowRight className="size-3" />
+                    </Button>
+                  )}
+                </CardHeader>
 
-                                return (
-                                  <TableRow
-                                    key={tag.name}
-                                    className={cn(
-                                      "transition-colors duration-150",
-                                      isEven ? "bg-transparent" : "bg-muted/20",
-                                      idx !== paginatedTags.length - 1 && "border-b border-border/30"
-                                    )}
-                                  >
-                                    <TableCell className="px-4 py-2.5">
-                                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs bg-muted/50 border border-border/60 text-foreground font-medium">
-                                        {tag.name}
-                                      </span>
-                                    </TableCell>
-                                    <TableCell className="px-4 py-2.5 text-center font-mono font-semibold text-foreground/90">
-                                      {tag.problemCount}
-                                    </TableCell>
-                                    <TableCell className="px-4 py-2.5">
-                                      {totalStu > 0 ? (
-                                        <div className="flex items-center gap-2.5">
-                                          <Progress
-                                            value={stuPct}
-                                            className={cn(
-                                              "h-1.5 bg-muted/60 flex-1 min-w-20",
-                                              stuPct >= 70 ? "[&>div]:bg-emerald-500" :
-                                                stuPct >= 40 ? "[&>div]:bg-amber-500" :
-                                                  "[&>div]:bg-rose-500"
-                                            )}
-                                          />
-                                          <span className="text-[11px] font-mono text-muted-foreground shrink-0 font-medium">
-                                            {solvedStu}<span className="text-muted-foreground/40">/{totalStu}</span>
-                                          </span>
-                                        </div>
-                                      ) : (
-                                        <span className="text-xs text-muted-foreground/30 font-mono">0</span>
-                                      )}
-                                    </TableCell>
-                                    <TableCell className="px-4 py-2.5 text-right">
-                                      {tag.submissions > 0 ? (
-                                        <span className={`font-mono font-bold text-xs ${rateText}`}>
-                                          {tag.rate}%
-                                        </span>
-                                      ) : (
-                                        <span className="text-xs text-muted-foreground/30 font-mono">—</span>
-                                      )}
-                                    </TableCell>
-                                  </TableRow>
-                                )
-                              })}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      ) : (
-                        <div className="h-full flex flex-col items-center justify-center gap-2 text-muted-foreground/40">
-                          <p className="text-xs font-semibold">No concept tags configured</p>
-                        </div>
-                      )}
-                    </CardContent>
-
-                    <TablePaginationBar
-                      total={allTags.length}
-                      page={tagPage}
-                      pageSize={tagPageSize}
-                      onPageChange={setTagPage}
-                      onPageSizeChange={(newSize) => {
-                        setTagPageSize(newSize)
-                        setTagPage(0)
-                      }}
-                      itemName="tags"
-                      pageSizeOptions={[5, 10, 20]}
-                      className="py-2.5 px-4"
-                    />
-                  </Card>
-                </div>
-
-                {/* Right Column (1/3 width): Feed & Language distributing charts */}
-                <div className="lg:col-span-4 flex flex-col gap-4 h-[540px]">
-
-                  {/* Live Activity Feed */}
-                  <Card className="min-w-0 flex flex-col relative py-0 bg-background/40 backdrop-blur-sm rounded-lg h-[310px] shrink-0">
-                    <CardHeader className="p-4 pb-3 flex flex-row items-center justify-between border-b select-none shrink-0">
-                      <div className="space-y-0.5">
-                        <CardTitle className="text-sm font-semibold text-foreground">
-                          Recent Submissions
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          Latest challenge submissions
-                        </CardDescription>
-                      </div>
-                      <span className="text-xs font-mono text-muted-foreground shrink-0">
-                        {acceptanceRate}% accepted
-                      </span>
-                    </CardHeader>
-
-                    <CardContent className="p-3 flex-1 overflow-hidden">
-                      <div className="h-full overflow-y-auto space-y-2 pr-1 scrollbar-thin">
-                        {recentSubmissions.length > 0 ? (
-                          recentSubmissions.map((log) => {
-                            const isAc = log.status === "Accepted"
-                            const isWa = log.status === "Wrong Answer"
-                            return (
-                              <div
-                                key={log.id}
-                                className="bg-muted/20 border border-border/40 rounded-lg p-2.5 flex flex-col gap-1.5 text-xs hover:bg-muted/40 transition-colors"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span className="font-semibold text-foreground text-xs truncate max-w-36">
-                                      {log.student_name}
-                                    </span>
-                                    <span suppressHydrationWarning className="text-[10px] text-muted-foreground/60 shrink-0 font-mono">
-                                      {new Date(log.created_at).toLocaleTimeString([], {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                      })}
-                                    </span>
-                                  </div>
-                                  <span
-                                    className={cn(
-                                      "text-[9px] font-bold uppercase px-2 py-0.5 rounded-full select-none shrink-0 border",
-                                      isAc
-                                        ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
-                                        : isWa
-                                        ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20"
-                                        : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
-                                    )}
-                                  >
-                                    {isAc ? "Accepted" : isWa ? "Wrong Answer" : log.status?.slice(0, 10)}
-                                  </span>
-                                </div>
-
-                                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                                  <span className="truncate max-w-44 text-foreground/85 font-medium">
-                                    {log.problem_title}
-                                  </span>
-                                  <span className="font-mono text-[10px] text-muted-foreground/70 bg-muted/60 px-1.5 py-0.5 rounded shrink-0">
-                                    {LANG_NAMES[log.language_id] || "Code"}
-                                  </span>
-                                </div>
-
-                                <div className="flex items-center gap-2 text-[10px] text-muted-foreground/70 font-mono pt-1 border-t border-border/20">
-                                  {log.passed_count !== null && log.total_count !== null && (
-                                    <span>
-                                      Passed {log.passed_count}/{log.total_count}
-                                    </span>
-                                  )}
-                                  {log.runtime !== null && (
-                                    <span>· {log.runtime}ms</span>
-                                  )}
-                                  {log.memory !== null && (
-                                    <span>· {(log.memory / 1000).toFixed(1)}MB</span>
-                                  )}
-                                </div>
-                              </div>
-                            )
-                          })
-                        ) : (
-                          <div className="h-full flex flex-col items-center justify-center py-10 gap-2 text-muted-foreground/40">
-                            <span className="text-xs font-semibold">
-                              No submissions captured yet
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  {/* Language Distribution */}
-                  <Card className="min-w-0 flex flex-col relative py-0 bg-background/40 backdrop-blur-sm rounded-lg flex-1 min-h-[214px]">
-                    <CardHeader className="p-4 pb-3 flex flex-row items-center justify-between border-b select-none shrink-0">
-                      <div className="space-y-0.5">
-                        <CardTitle className="text-sm font-semibold text-foreground">
-                          Language Distribution
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          Breakdown across all solutions
-                        </CardDescription>
-                      </div>
-                      <span className="text-xs font-mono text-muted-foreground shrink-0">
-                        {analytics.totalSubmissions} total
-                      </span>
-                    </CardHeader>
-
-                    <CardContent className="p-4 space-y-2.5 flex-1 overflow-y-auto scrollbar-thin">
-                      {[
-                        { id: 71, label: "Python", color: "bg-emerald-500", text: "text-emerald-500", bar: "[&>div]:bg-emerald-500" },
-                        { id: 63, label: "JavaScript", color: "bg-amber-400", text: "text-amber-500", bar: "[&>div]:bg-amber-400" },
-                        { id: 74, label: "TypeScript", color: "bg-sky-500", text: "text-sky-500", bar: "[&>div]:bg-sky-500" },
-                        { id: 54, label: "C++", color: "bg-rose-500", text: "text-rose-500", bar: "[&>div]:bg-rose-500" },
-                        { id: 62, label: "Java", color: "bg-orange-500", text: "text-orange-500", bar: "[&>div]:bg-orange-500" },
-                      ].map((lang) => {
-                        const count = analytics.languageCounts[lang.id] || 0
-                        const pct = analytics.totalSubmissions ? Math.round((count / analytics.totalSubmissions) * 100) : 0
+                <CardContent className="px-5 pb-5 pt-0 flex-1">
+                  {topPerformers.length === 0 ? (
+                    <Empty className="py-10 border-0">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <Users className="size-4 text-muted-foreground" />
+                        </EmptyMedia>
+                        <EmptyTitle className="text-sm">No activity yet</EmptyTitle>
+                        <EmptyDescription className="text-xs">
+                          Top student problem solvers will appear here.
+                        </EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
+                  ) : (
+                    <div className="divide-y divide-border/50">
+                      {topPerformers.map((s, idx) => {
+                        const rank = idx + 1
+                        const href = `/users/${s.username || s.user_id}`
                         return (
-                          <div key={lang.id} className="space-y-1">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="flex items-center gap-2 text-foreground font-medium text-xs">
-                                <span className={cn("size-2 rounded-full", lang.color)} />
-                                {lang.label}
+                          <div
+                            key={s.user_id}
+                            className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span
+                                className={cn(
+                                  "size-5 rounded-full text-[11px] font-mono font-semibold flex items-center justify-center shrink-0",
+                                  rank === 1
+                                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                                    : rank <= 3
+                                    ? "bg-muted text-foreground"
+                                    : "text-muted-foreground"
+                                )}
+                              >
+                                {rank}
                               </span>
-                              <span className="text-[11px] font-mono text-muted-foreground">
-                                <span className="font-semibold text-foreground">{count}</span> ({pct}%)
-                              </span>
+
+                              <Avatar className="size-8 shrink-0">
+                                <AvatarImage src={s.avatar_url ?? undefined} alt={s.student_name} className="object-cover" />
+                                <AvatarFallback className="text-xs font-medium bg-primary/10 text-primary">
+                                  {getInitials(s.student_name)}
+                                </AvatarFallback>
+                              </Avatar>
+
+                              <div className="min-w-0">
+                                <Link
+                                  href={href}
+                                  className="text-sm font-medium text-foreground hover:underline truncate block max-w-44 sm:max-w-56"
+                                >
+                                  {s.student_name}
+                                </Link>
+                                <p className="text-[11px] text-muted-foreground font-mono">
+                                  <span className="text-emerald-600 dark:text-emerald-400">{s.easy_solved}E</span>
+                                  {" · "}
+                                  <span className="text-amber-600 dark:text-amber-400">{s.medium_solved}M</span>
+                                  {" · "}
+                                  <span className="text-rose-600 dark:text-rose-400">{s.hard_solved}H</span>
+                                  {" · "}
+                                  {s.total_points.toLocaleString()} pts
+                                </p>
+                              </div>
                             </div>
-                            <Progress value={pct} className={cn("h-1.5 bg-muted/60", lang.bar)} />
+
+                            <Badge variant="secondary" className="font-mono text-xs shrink-0">
+                              {s.solved_count} solved
+                            </Badge>
                           </div>
                         )
                       })}
-
-                      {analytics.totalSubmissions === 0 && (
-                        <p className="text-xs text-muted-foreground/40 text-center py-4">
-                          No submissions logged yet
-                        </p>
-                      )}
-                    </CardContent>
-                  </Card>
-                </div>
-
-              </div>
-            </div>
-          </TabsContent>
-
-          {/* ── MANAGE PROBLEMS TAB ── */}
-          <TabsContent value="problems" className="mt-0">
-            <div className="space-y-4 animate-in fade-in-50 duration-200">
-
-              {/* Toolbar */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 select-none">
-                <InputGroup className={cn('flex-1', 'max-w-sm', 'h-9', 'bg-background', 'rounded-lg')}>
-                  <InputGroupAddon align="inline-start">
-                    <Search className="size-4 text-muted-foreground/60" />
-                  </InputGroupAddon>
-                  <InputGroupInput
-                    placeholder="Search challenges or tags..."
-                    value={problemSearch}
-                    onChange={(e) => setProblemSearch(e.target.value)}
-                    className="h-full text-xs"
-                  />
-                  {problemSearch && (
-                    <InputGroupAddon align="inline-end">
-                      <InputGroupButton
-                        onClick={() => setProblemSearch("")}
-                        variant="ghost"
-                        size="icon-xs"
-                        className={cn('text-muted-foreground', 'hover:text-foreground')}
-                      >
-                        <X />
-                      </InputGroupButton>
-                    </InputGroupAddon>
+                    </div>
                   )}
-                </InputGroup>
+                </CardContent>
+              </Card>
+            </div>
 
-                <div className="flex items-center gap-2">
-                  <Select value={difficultyFilter} onValueChange={(val) => setDifficultyFilter(val)}>
-                    <SelectTrigger className="h-9 w-32.5 text-xs font-semibold rounded-md border-muted-foreground/20 bg-background">
-                      <SelectValue placeholder="All Difficulty" />
-                    </SelectTrigger>
-                    <SelectContent className="rounded-md">
-                      <SelectItem value="All" className="text-xs rounded-sm">All Difficulty</SelectItem>
-                      <SelectItem value="Easy" className="text-xs rounded-sm">Easy</SelectItem>
-                      <SelectItem value="Medium" className="text-xs rounded-sm">Medium</SelectItem>
-                      <SelectItem value="Hard" className="text-xs rounded-sm">Hard</SelectItem>
-                    </SelectContent>
-                  </Select>
+            {/* Right: Recent Submissions & Languages */}
+            <div className="lg:col-span-7 space-y-4">
+              <Card className="py-0 shadow-none overflow-hidden">
+                <CardHeader className="px-5 py-4 border-b flex flex-row items-center justify-between space-y-0">
+                  <div>
+                    <CardTitle className="text-sm font-semibold">Recent Submissions</CardTitle>
+                    <CardDescription className="text-xs">Latest 6 challenge attempts</CardDescription>
+                  </div>
+                </CardHeader>
+                <CardContent className="p-0">
+                  {recentSubmissions.length > 0 ? (
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-muted/40 hover:bg-muted/40">
+                          <TableHead className="pl-5">Student</TableHead>
+                          <TableHead>Problem</TableHead>
+                          <TableHead className="hidden sm:table-cell w-24">Lang</TableHead>
+                          <TableHead className="pr-5 text-right w-28">Status</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {recentSubmissions.slice(0, 6).map((log) => {
+                          const isAc = log.status === "Accepted"
+                          const isWa = log.status === "Wrong Answer"
+                          return (
+                            <TableRow key={log.id}>
+                              <TableCell className="pl-5 py-2.5 font-medium text-xs max-w-48">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <Avatar size="sm" className="shrink-0">
+                                    <AvatarImage src={log.avatar_url ?? undefined} alt={log.student_name} className="object-cover" />
+                                    <AvatarFallback className="text-[10px] font-medium bg-primary/10 text-primary">
+                                      {getInitials(log.student_name)}
+                                    </AvatarFallback>
+                                  </Avatar>
+                                  <span className="truncate">{log.student_name}</span>
+                                </div>
+                              </TableCell>
+                              <TableCell className="py-2.5 text-xs text-muted-foreground max-w-64 truncate">
+                                {log.problem_title}
+                              </TableCell>
+                              <TableCell className="hidden sm:table-cell py-2.5 text-xs text-muted-foreground">
+                                {LANG_NAMES[log.language_id] || "Code"}
+                              </TableCell>
+                              <TableCell className="pr-5 py-2.5 text-right">
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    "text-[10px]",
+                                    isAc
+                                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+                                      : isWa
+                                      ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20"
+                                      : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
+                                  )}
+                                >
+                                  {isAc ? "Accepted" : isWa ? "Wrong Answer" : (log.status?.slice(0, 14) || "Pending")}
+                                </Badge>
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <Empty className="py-10 border-0">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <Code2 className="size-4" />
+                        </EmptyMedia>
+                        <EmptyTitle className="text-sm">No submissions yet</EmptyTitle>
+                        <EmptyDescription className="text-xs">
+                          Submissions will appear here once students solve problems.
+                        </EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
+                  )}
+                </CardContent>
+              </Card>
 
-                  <Button
-                    onClick={() => setActiveTab("create")}
-                    size="sm"
-                    variant="default"
-                    className="flex items-center gap-1.5 h-9 px-4 text-xs select-none"
-                  >
-                    <Plus className="h-4 w-4" /> Add Problem
-                  </Button>
+              <Card className="shadow-none px-5 py-4 gap-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">Languages</span>
+                  <span className="text-xs font-mono text-muted-foreground">
+                    {languageTotal.toLocaleString()} submissions
+                  </span>
                 </div>
-              </div>
-
-              {/* Table Card wrapper */}
-              <div className={cn('flex', 'flex-col', 'border', 'border-border/40', 'rounded-xl', 'overflow-hidden', 'shadow-sm', 'bg-background/40')}>
-                {/* Table Header */}
-                <div className={cn('hidden', 'md:flex', 'items-center', 'gap-3', 'px-4', 'py-3.5', 'bg-muted/40', 'border-b', 'border-border/50', 'text-xs', 'font-bold', 'text-muted-foreground', 'uppercase', 'tracking-wider', 'select-none')}>
-                  <div className={cn('w-14', 'shrink-0', 'text-center')}>#</div>
-                  <div className={cn('flex-1', 'min-w-0', 'pl-4')}>Title</div>
-                  <div className={cn('w-32.5', 'shrink-0', 'pl-4')}>Acceptance</div>
-                  <div className={cn('w-30', 'shrink-0', 'pl-4')}>Difficulty</div>
-                  <div className={cn('w-60', 'shrink-0', 'pl-4')}>Topic Tags</div>
-                  <div className={cn('w-17.5', 'shrink-0')}></div>
-                  <div className={cn('w-8', 'shrink-0')}></div>
+                <div className="grid grid-cols-2 gap-x-5 gap-y-2.5">
+                  {[
+                    { id: 71, label: "Python", bar: "[&>div]:bg-emerald-500" },
+                    { id: 63, label: "JavaScript", bar: "[&>div]:bg-amber-400" },
+                    { id: 54, label: "C++", bar: "[&>div]:bg-rose-500" },
+                    { id: 62, label: "Java", bar: "[&>div]:bg-orange-500" },
+                  ].map((lang) => {
+                    const count = analytics.languageCounts[lang.id] || 0
+                    const pct = languageTotal > 0 ? Math.round((count / languageTotal) * 100) : 0
+                    return (
+                      <div key={lang.id} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium text-foreground">{lang.label}</span>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {count} ({pct}%)
+                          </span>
+                        </div>
+                        <Progress value={pct} className={cn("h-1.5 bg-muted", lang.bar)} />
+                      </div>
+                    )
+                  })}
                 </div>
+              </Card>
+            </div>
+          </div>
+        </TabsContent>
 
-                <div className="flex flex-col">
-                  {filteredProblems.length > 0 ? (
-                    filteredProblems.map((problem, idx) => {
-                      const isEven = idx % 2 === 0
-                      return (
-                        <div
-                          key={problem.id}
-                          data-nav-href={`/logiclab/admin/edit/${problem.id}`}
-                          onClick={() => {
-                            startNavigationProgress()
-                            router.push(`/logiclab/admin/edit/${problem.id}`)
-                          }}
-                          className={cn(
-                            "group flex items-center gap-3 px-4 py-3 cursor-pointer transition-colors duration-150",
-                            isEven ? "bg-transparent" : "bg-zinc-100 dark:bg-white/4",
-                            idx !== filteredProblems.length - 1 && "border-b border-border/30"
-                          )}
-                        >
-                          {/* ID Number */}
-                          <div className={cn('shrink-0', 'flex', 'items-center', 'justify-center', 'w-14', 'font-mono', 'text-xs', 'font-semibold', 'text-muted-foreground/85')}>
-                            #{problem.number || idx + 1}
-                          </div>
+        {/* ── TAB 2: PROBLEMS ── */}
+        <TabsContent value="problems" className="mt-0 space-y-4">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <InputGroup className="flex-1 max-w-sm h-9 bg-background">
+              <InputGroupAddon align="inline-start">
+                <Search className="size-4 text-muted-foreground" />
+              </InputGroupAddon>
+              <InputGroupInput
+                placeholder="Search problems or tags..."
+                value={problemSearch}
+                onChange={(e) => setProblemSearch(e.target.value)}
+                className="h-full text-xs"
+              />
+              {problemSearch && (
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton onClick={() => setProblemSearch("")} variant="ghost" size="icon-xs">
+                    <X className="size-3.5" />
+                  </InputGroupButton>
+                </InputGroupAddon>
+              )}
+            </InputGroup>
 
-                          {/* Title */}
-                          <div className={cn('flex-1', 'min-w-0', 'flex', 'items-center', 'gap-3', 'pl-2')}>
-                            <span className={cn('text-sm', 'font-medium', 'text-foreground', 'group-hover:text-foreground', 'transition-colors', 'truncate', 'block', 'leading-snug')}>
-                              {problem.title}
-                            </span>
-                          </div>
+            <div className="flex items-center gap-2">
+              <Select value={difficultyFilter} onValueChange={setDifficultyFilter}>
+                <SelectTrigger className="h-9 w-36 text-xs bg-background">
+                  <SelectValue placeholder="All Difficulty" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="All" className="text-xs">All Difficulty</SelectItem>
+                  <SelectItem value="Easy" className="text-xs">Easy</SelectItem>
+                  <SelectItem value="Medium" className="text-xs">Medium</SelectItem>
+                  <SelectItem value="Hard" className="text-xs">Hard</SelectItem>
+                </SelectContent>
+              </Select>
 
-                          {/* Acceptance Rate */}
-                          <div className={cn('hidden', 'md:flex', 'flex-col', 'justify-center', 'w-32.5', 'shrink-0', 'pl-4')}>
-                            <span className={cn('text-xs', 'font-medium', 'text-muted-foreground/90')}>
-                              {problem.acceptance_rate !== null ? `${problem.acceptance_rate}%` : "—"}
-                            </span>
-                            {problem.total_submissions > 0 && (
-                              <span className={cn('text-[10px]', 'text-muted-foreground/50')}>
-                                {problem.total_submissions} submissions
-                              </span>
-                            )}
-                          </div>
+              <Button onClick={() => setActiveTab("create")} size="sm" className="h-9 gap-1.5 text-xs">
+                <Plus className="size-3.5" /> Add Problem
+              </Button>
+            </div>
+          </div>
 
-                          {/* Difficulty */}
-                          <div className={cn('hidden', 'md:flex', 'items-center', 'w-30', 'shrink-0', 'pl-4')}>
-                            <span className={cn(
-                              "text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border-transparent",
-                              DIFFICULTY_COLORS[problem.difficulty]
-                            )}>
-                              {problem.difficulty}
-                            </span>
-                          </div>
-
-                          {/* Topic Tags */}
+          <Card className="py-0 shadow-none overflow-hidden">
+            <CardContent className="p-0">
+              {paginatedProblems.length > 0 ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableHead className="w-16 text-center">#</TableHead>
+                      <TableHead>Title</TableHead>
+                      <TableHead className="hidden md:table-cell w-28">Difficulty</TableHead>
+                      <TableHead className="hidden md:table-cell w-32">Acceptance</TableHead>
+                      <TableHead className="hidden sm:table-cell w-52">Tags</TableHead>
+                      <TableHead className="w-24 text-right pr-4">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {paginatedProblems.map((problem, idx) => (
+                      <TableRow
+                        key={problem.id}
+                        onClick={() => {
+                          startNavigationProgress()
+                          router.push(`/logiclab/admin/edit/${problem.id}`)
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <TableCell className="text-center font-mono text-xs text-muted-foreground">
+                          #{problem.number || problemPage * problemPageSize + idx + 1}
+                        </TableCell>
+                        <TableCell className="font-medium text-sm text-foreground">
+                          {problem.title}
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          <Badge
+                            variant="outline"
+                            className={cn("text-[11px]", DIFFICULTY_STYLES[problem.difficulty])}
+                          >
+                            {problem.difficulty}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell font-mono text-xs text-muted-foreground">
+                          {problem.acceptance_rate !== null ? `${problem.acceptance_rate}%` : "—"}
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell">
                           {problem.tags && problem.tags.length > 0 ? (
-                            <div className={cn('hidden', 'sm:flex', 'flex-wrap', 'items-center', 'gap-1.5', 'w-60', 'shrink-0', 'pl-4')}>
+                            <div className="flex flex-wrap items-center gap-1">
                               {problem.tags.slice(0, 2).map((tag) => (
-                                <span key={tag} className={cn('text-[10px]', 'font-medium', 'px-1.5', 'py-0.5', 'rounded', 'bg-muted', 'text-muted-foreground/85', 'truncate', 'max-w-20')}>
+                                <Badge key={tag} variant="secondary" className="text-[11px] font-normal max-w-24 truncate">
                                   {tag}
-                                </span>
+                                </Badge>
                               ))}
                               {problem.tags.length > 2 && (
-                                <span className={cn('text-[10px]', 'font-medium', 'px-1.5', 'py-0.5', 'rounded', 'bg-muted/60', 'text-muted-foreground/60', 'shrink-0')}>
+                                <Badge variant="outline" className="text-[11px] font-normal">
                                   +{problem.tags.length - 2}
-                                </span>
+                                </Badge>
                               )}
                             </div>
                           ) : (
-                            <div className={cn('hidden', 'sm:flex', 'w-60', 'shrink-0', 'pl-4')} />
+                            <span className="text-xs text-muted-foreground/40">—</span>
                           )}
-
-                          {/* Actions (Pencil & Trash icons) */}
-                          <div
-                            className={cn('flex', 'items-center', 'justify-end', 'gap-1', 'opacity-40', 'group-hover:opacity-100', 'transition-opacity', 'w-17.5', 'shrink-0')}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <Link
-                              href={`/logiclab/admin/edit/${problem.id}`}
-                              className={cn('p-1.5', 'hover:bg-background', 'rounded-md', 'text-muted-foreground', 'hover:text-emerald-500', 'transition-all', 'cursor-pointer', 'shadow-sm', 'border', 'border-transparent', 'hover:border-border/60')}
-                              title="Edit Problem"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Link>
-                            <button
+                        </TableCell>
+                        <TableCell className="text-right pr-4" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-foreground" asChild title="Edit Problem">
+                              <Link href={`/logiclab/admin/edit/${problem.id}`}>
+                                <Pencil className="size-3.5" />
+                              </Link>
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-8 text-muted-foreground hover:text-destructive"
                               onClick={() => setDeletingProblemId(problem.id)}
-                              className={cn('p-1.5', 'hover:bg-background', 'rounded-md', 'text-muted-foreground/70', 'hover:text-rose-500', 'transition-all', 'cursor-pointer', 'shadow-sm', 'border', 'border-transparent', 'hover:border-border/60')}
                               title="Delete Problem"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                              <Trash2 className="size-3.5" />
+                            </Button>
                           </div>
-
-                          {/* Chevron Icon */}
-                          <div className={cn('shrink-0', 'flex', 'justify-end', 'w-8')}>
-                            <ChevronRight className={cn('size-4', 'text-muted-foreground/50', 'group-hover:text-muted-foreground/80', 'group-hover:translate-x-0.5', 'transition-all')} />
-                          </div>
-                        </div>
-                      )
-                    })
-                  ) : (
-                    <div className={cn('flex', 'flex-col', 'items-center', 'justify-center', 'py-24', 'text-center', 'gap-4')}>
-                      <div className={cn('h-16', 'w-16', 'rounded-2xl', 'bg-muted', 'flex', 'items-center', 'justify-center')}>
-                        <BookOpen className={cn('h-8', 'w-8', 'text-muted-foreground/60')} />
-                      </div>
-                      <div className="space-y-1">
-                        <p className={cn('text-lg', 'font-semibold', 'text-foreground')}>No problems found</p>
-                        <p className={cn('text-sm', 'text-muted-foreground', 'max-w-sm')}>
-                          We couldn't find any challenges matching your current search filters.
-                        </p>
-                      </div>
-                      {problemSearch && (
-                        <Button variant="outline" onClick={() => setProblemSearch("")} className="mt-2">
-                          Clear search
-                        </Button>
-                      )}
-                    </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <Empty className="py-16 border-0">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <BookOpen className="size-5" />
+                    </EmptyMedia>
+                    <EmptyTitle className="text-sm">No problems found</EmptyTitle>
+                    <EmptyDescription className="text-xs">
+                      No challenges match your current filters.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  {(problemSearch || difficultyFilter !== "All") && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setProblemSearch("")
+                        setDifficultyFilter("All")
+                      }}
+                    >
+                      Reset filters
+                    </Button>
                   )}
-                </div>
-              </div>
-            </div>
-          </TabsContent>
+                </Empty>
+              )}
+            </CardContent>
+            {filteredProblems.length > 0 && (
+              <TablePaginationBar
+                total={filteredProblems.length}
+                page={problemPage}
+                pageSize={problemPageSize}
+                onPageChange={setProblemPage}
+                onPageSizeChange={(newSize) => {
+                  setProblemPageSize(newSize)
+                  setProblemPage(0)
+                }}
+                itemName="problems"
+                pageSizeOptions={[12, 24, 50]}
+              />
+            )}
+          </Card>
+        </TabsContent>
 
-          {/* ── STUDENTS TAB ── */}
-          <TabsContent value="students" className="mt-0">
-            <AdminStudentsTab
-              students={students}
-              totalProblems={analytics.totalProblems}
-            />
-          </TabsContent>
+        {/* ── TAB 3: STUDENTS ── */}
+        <TabsContent value="students" className="mt-0">
+          <AdminStudentsTab
+            students={students}
+            totalProblems={analytics.totalProblems}
+            difficultyCounts={analytics.difficultyCounts}
+          />
+        </TabsContent>
 
-          {/* ── DAILY CHALLENGES TAB ── */}
-          <TabsContent value="daily" className="mt-0">
-            <AdminDailyChallengesTab
-              challenges={dailyChallenges}
-              topSolvers={dailyChallengeTopSolvers}
-              totalProblems={analytics.totalProblems}
-            />
-          </TabsContent>
+        {/* ── TAB 4: DAILY CHALLENGES ── */}
+        <TabsContent value="daily" className="mt-0">
+          <AdminDailyChallengesTab
+            challenges={dailyChallenges}
+            topSolvers={dailyChallengeTopSolvers}
+          />
+        </TabsContent>
 
-
-          {/* ── CREATE / IMPORT TAB ── */}
-          <TabsContent value="create" className="mt-0">
-            <div className="animate-in fade-in-50 duration-200">
-              <AdminProblemEditorClient />
-            </div>
-          </TabsContent>
-        </div>
+        {/* ── TAB 5: CREATE / IMPORT ── */}
+        <TabsContent value="create" className="mt-0">
+          <AdminProblemEditorClient
+            embedded
+            onSuccess={() => {
+              setActiveTab("problems")
+              router.refresh()
+            }}
+          />
+        </TabsContent>
       </Tabs>
 
-      {/* ── Delete Confirmation Dialog ── */}
-      <Dialog open={!!deletingProblemId} onOpenChange={(open) => { if (!open) setDeletingProblemId(null) }}>
-        <DialogContent className="max-w-md rounded-lg border bg-background text-foreground shadow-2xl p-0 overflow-hidden">
-          <DialogHeader className="flex flex-row items-center justify-between px-6 py-4 bg-muted/50 border-b select-none">
-            <DialogTitle className="text-sm font-bold text-destructive uppercase tracking-wider flex items-center gap-2">
-              <AlertTriangle className="h-4.5 w-4.5" /> Permanent Deletion
-            </DialogTitle>
-          </DialogHeader>
-          <div className="p-6 text-sm text-foreground/75 space-y-4">
-            <p>Are you absolutely sure you want to permanently delete this coding problem?</p>
-            <div className="p-3 bg-destructive/5 border border-destructive/10 rounded-md text-xs text-destructive/80 leading-relaxed">
-              <strong>WARNING:</strong> This action is irreversible. All student submissions and performance
-              records for this challenge will be permanently purged.
-            </div>
-          </div>
-          <div className="flex items-center justify-end gap-2 px-6 py-4 bg-muted/20 border-t select-none">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setDeletingProblemId(null)}
+      {/* Delete Confirmation */}
+      <AlertDialog open={!!deletingProblemId} onOpenChange={(open) => { if (!open && !isDeleting) setDeletingProblemId(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="size-4" /> Delete Problem
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone. This problem and all associated student submissions and daily challenge links will be permanently removed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault()
+                handleConfirmDelete()
+              }}
               disabled={isDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={handleConfirmDelete}
-              disabled={isDeleting}
-              className="flex items-center gap-1.5"
-            >
-              {isDeleting ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Deleting...
-                </>
-              ) : (
-                <>
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete Problem
-                </>
-              )}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+              {isDeleting && <Loader2 className="size-3.5 animate-spin mr-1.5" />}
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

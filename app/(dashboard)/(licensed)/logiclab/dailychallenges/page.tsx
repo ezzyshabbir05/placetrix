@@ -3,6 +3,7 @@ import { getUserProfile } from "@/lib/supabase/profile"
 import { redirect } from "next/navigation"
 import { DailyChallengesHistoryClient } from "../_components/DailyChallengesHistoryClient"
 import { getCachedPotd, fetchDailyChallengesInfinite } from "../actions"
+import { computeStreaksFromDates, getISTDateString, getISTTodayAndYesterday } from "@/lib/logiclab/streak"
 
 export const metadata = {
   title: "Daily Challenges — LogicLab",
@@ -100,7 +101,7 @@ export default async function DailyChallengesPage() {
       .eq('user_id', profile.id)
       .gte('created_at', cutOffStr20Weeks),
     (supabase as any).from('logiclab_user_stats')
-      .select('potd_streak, longest_streak')
+      .select('potd_streak, longest_streak, last_potd_date')
       .eq('user_id', profile.id)
       .maybeSingle()
   ]);
@@ -108,12 +109,14 @@ export default async function DailyChallengesPage() {
   const allSubs = [...(regSubs || []), ...(dailySubs || [])];
   
   const uniqueDatesWithStatus = new Map<string, any>();
+  const activeDates = new Set<string>();
 
   for (const sub of allSubs) {
     if (!sub.created_at) continue;
-    const dateStr = sub.created_at.split("T")[0]; // UTC date
+    const dateStr = getISTDateString(sub.created_at);
     const diff = sub.logiclab_problems?.difficulty;
     const isSolved = sub.status === "Accepted";
+    activeDates.add(dateStr);
 
     if (!uniqueDatesWithStatus.has(dateStr)) {
       uniqueDatesWithStatus.set(dateStr, {
@@ -139,25 +142,32 @@ export default async function DailyChallengesPage() {
     }
   }
 
-  // ── Streak calculation ──
-  // Streaks are natively tracked and updated by the database triggers in logiclab_user_stats
-  const streakStats = { 
-    currentStreak: userStats?.potd_streak || 0,
-    maxStreak: userStats?.longest_streak || 0 
+  // ── Streak calculation (live IST activity + active POTD check) ──
+  const { todayStr: istToday, yesterdayStr: istYesterday } = getISTTodayAndYesterday()
+  const { currentStreak: liveStreak, maxStreak: liveMaxStreak } = computeStreaksFromDates(
+    activeDates,
+    istToday,
+    istYesterday
+  )
+  const isPotdActive =
+    userStats?.last_potd_date === istToday || userStats?.last_potd_date === istYesterday
+  const streakStats = {
+    currentStreak: isPotdActive ? Math.max(liveStreak, userStats?.potd_streak || 0) : liveStreak,
+    maxStreak: Math.max(liveMaxStreak, userStats?.longest_streak || 0),
   }
 
-  // ── Build 140-day activity calendar ──
+  // ── Build 140-day activity calendar (IST aligned with uniqueDatesWithStatus) ──
   const activityCalendar: any[] = []
   const daysToGenerate = 140
   for (let i = daysToGenerate - 1; i >= 0; i--) {
     const d = new Date(utcNow.getTime() - i * 24 * 60 * 60 * 1000)
-    const dateStr = d.toISOString().split("T")[0]
+    const dateStr = getISTDateString(d)
     const activity = uniqueDatesWithStatus.get(dateStr)
     activityCalendar.push({
       date: dateStr,
       count: activity?.count || 0,
       status: activity?.solved ? "solved" : activity?.attempted ? "attempted" : "none",
-      dayOfWeek: d.getUTCDay(),
+      dayOfWeek: new Date(d.getTime() + 5.5 * 60 * 60 * 1000).getUTCDay(),
       easySolved: activity?.easy_solved || 0,
       mediumSolved: activity?.medium_solved || 0,
       hardSolved: activity?.hard_solved || 0,

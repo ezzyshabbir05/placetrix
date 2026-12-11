@@ -1,6 +1,7 @@
 // app/(dashboard)/(licensed)/logiclab/page.tsx
 
 import { getUserProfile } from "@/lib/supabase/profile"
+import { Permissions } from "@/lib/permissions"
 import { redirect } from "next/navigation"
 import { LogicLabDashboardClient } from "./_components/LogicLabDashboardClient"
 
@@ -13,12 +14,13 @@ export default async function LogicLabPage() {
   const profile = await getUserProfile()
   if (!profile) redirect("/auth/login")
 
-  if (profile.account_type !== "institute_candidate" && profile.account_type !== "admin") {
-    redirect("/home")
+  if (Permissions.canAccessLogicLabAdmin(profile.account_type)) {
+    redirect("/logiclab/admin")
   }
 
-  const isAdmin = profile.account_type === "admin"
-  if (isAdmin) redirect("/logiclab/admin")
+  if (profile.account_type !== "institute_candidate") {
+    redirect("/home")
+  }
 
   return (
     <LogicLabDashboardClient

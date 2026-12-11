@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { computeStreaksFromDates, getUTCTodayAndYesterday, shiftISTDateStr } from "@/lib/logiclab/streak";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -124,8 +125,30 @@ export async function fetchCandidateDashboardData(
     );
 
     if (!rpcError && rpcData && rpcData.stats) {
-      cache.set(cacheKey, { data: rpcData as CandidateHomeData, timestamp: now });
-      return rpcData as CandidateHomeData;
+      const data = rpcData as CandidateHomeData;
+      // Reconcile currentStreak dynamically from activityCalendar so expired or trigger-skipped streaks are accurate
+      if (Array.isArray(data.activityCalendar) && data.activityCalendar.length > 0) {
+        const activeDates = new Set<string>();
+        for (const cell of data.activityCalendar) {
+          if (cell?.date && (cell.status === "solved" || cell.count > 0)) {
+            activeDates.add(cell.date);
+          }
+        }
+        const utcRef = getUTCTodayAndYesterday();
+        const rpcToday = typeof (rpcData as any).todayStr === "string" ? (rpcData as any).todayStr : utcRef.todayStr;
+        const rpcYesterday = shiftISTDateStr(rpcToday, -1);
+        const { currentStreak: liveCurrent, maxStreak: liveMax } = computeStreaksFromDates(
+          activeDates,
+          rpcToday,
+          rpcYesterday
+        );
+        data.streakStats = {
+          currentStreak: liveCurrent,
+          maxStreak: Math.max(liveMax, data.streakStats?.maxStreak ?? 0),
+        };
+      }
+      cache.set(cacheKey, { data, timestamp: now });
+      return data;
     }
     if (rpcError) {
       console.warn("[home-data] Candidate composite RPC returned error, using fallback queries:", rpcError);
@@ -293,10 +316,16 @@ export async function fetchCandidateDashboardData(
 
   if (currentStreak > maxStreak) maxStreak = currentStreak;
 
-  // Harmonize with canonical database streak stats if available
+  // Harmonize with canonical database streak stats only if last_solve_date is active
   const dbStats = userStatsRes?.data;
   if (dbStats) {
-    if (typeof dbStats.current_streak === "number" && dbStats.current_streak > currentStreak) {
+    const isDbStreakActive =
+      dbStats.last_solve_date === todayStr || dbStats.last_solve_date === yesterdayStr;
+    if (
+      isDbStreakActive &&
+      typeof dbStats.current_streak === "number" &&
+      dbStats.current_streak > currentStreak
+    ) {
       currentStreak = dbStats.current_streak;
     }
     if (typeof dbStats.longest_streak === "number" && dbStats.longest_streak > maxStreak) {

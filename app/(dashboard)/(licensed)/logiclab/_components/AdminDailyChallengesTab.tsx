@@ -1,33 +1,15 @@
 "use client"
 
 import React, { useState, useMemo } from "react"
-import {
-  Calendar,
-  CheckCircle2,
-  XCircle,
-  ChevronLeft,
-  ChevronRight,
-  BarChart2,
-  Flame,
-  TrendingUp,
-  Users,
-} from "lucide-react"
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Progress } from "@/components/ui/progress"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from "@/components/ui/empty"
+import { TablePaginationBar } from "./TablePaginationBar"
+import { TopStreaksCard } from "./TopStreaksCard"
 import { cn } from "@/lib/utils"
-import { Separator } from "@/components/ui/separator"
 
 export interface DailyChallenge {
   id: string
@@ -42,8 +24,14 @@ export interface DailyChallenge {
 
 export interface DailyChallengeTopSolver {
   rank: number
+  user_id?: string
+  username?: string | null
+  avatar_url?: string | null
   student_name: string
   student_email: string
+  current_streak: number
+  longest_streak?: number
+  solved_count?: number
   potd_streak: number
   solved_today: boolean
 }
@@ -51,7 +39,6 @@ export interface DailyChallengeTopSolver {
 interface AdminDailyChallengesTabProps {
   challenges: DailyChallenge[]
   topSolvers: DailyChallengeTopSolver[]
-  totalProblems: number
 }
 
 const DAYS_OF_WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -60,17 +47,13 @@ const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ]
 
-const DIFFICULTY_COLORS: Record<string, string> = {
-  Easy: "bg-emerald-100/80 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400",
-  Medium: "bg-amber-100/80 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
-  Hard: "bg-rose-100/80 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400",
+const DIFFICULTY_STYLES: Record<string, string> = {
+  Easy: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+  Medium: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+  Hard: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
 }
 
-function CalendarView({
-  challenges,
-}: {
-  challenges: DailyChallenge[]
-}) {
+function CalendarCard({ challenges }: { challenges: DailyChallenge[] }) {
   const today = new Date()
   const [viewYear, setViewYear] = useState(today.getFullYear())
   const [viewMonth, setViewMonth] = useState(today.getMonth())
@@ -103,327 +86,166 @@ function CalendarView({
   }
 
   return (
-    <div className="space-y-3">
-      {/* Month header */}
-      <div className="flex items-center justify-between px-1">
+    <Card className="shadow-none">
+      <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
         <Button variant="ghost" size="icon" className="size-7" onClick={prevMonth}>
           <ChevronLeft className="size-4" />
         </Button>
-        <span className="text-sm font-semibold text-foreground">
+        <CardTitle className="text-sm font-medium">
           {MONTHS[viewMonth]} {viewYear}
-        </span>
+        </CardTitle>
         <Button variant="ghost" size="icon" className="size-7" onClick={nextMonth}>
           <ChevronRight className="size-4" />
         </Button>
-      </div>
+      </CardHeader>
 
-      {/* Day labels */}
-      <div className="grid grid-cols-7 text-center text-[10px] font-bold text-muted-foreground/60 uppercase tracking-widest pb-1">
-        {DAYS_OF_WEEK.map((d) => <div key={d}>{d}</div>)}
-      </div>
+      <CardContent>
+        <div className="grid grid-cols-7 text-center text-[11px] font-medium text-muted-foreground pb-1">
+          {DAYS_OF_WEEK.map((d) => <div key={d}>{d}</div>)}
+        </div>
 
-      {/* Calendar grid */}
-      <div className="grid grid-cols-7 gap-1">
-        {cells.map((day, i) => {
-          if (!day) return <div key={`pad-${i}`} />
-          const dateStr = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
-          const challenge = challengeMap[dateStr]
-          const isToday =
-            viewYear === today.getFullYear() &&
-            viewMonth === today.getMonth() &&
-            day === today.getDate()
+        <div className="grid grid-cols-7 gap-1">
+          {cells.map((day, i) => {
+            if (!day) return <div key={`pad-${i}`} />
+            const dateStr = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+            const challenge = challengeMap[dateStr]
+            const isToday =
+              viewYear === today.getFullYear() &&
+              viewMonth === today.getMonth() &&
+              day === today.getDate()
 
-          return (
-            <div
-              key={dateStr}
-              title={challenge ? `${challenge.problem_title} — ${challenge.acceptance_rate}% acceptance` : "No challenge scheduled"}
-              className={cn(
-                "relative flex flex-col items-center justify-center aspect-square rounded-lg text-xs font-semibold transition-all cursor-default select-none",
-                isToday && "ring-1 ring-primary ring-offset-1",
-                challenge
-                  ? challenge.acceptance_rate >= 60
-                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/25"
-                    : challenge.acceptance_rate >= 30
-                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 hover:bg-amber-500/25"
-                    : "bg-rose-500/15 text-rose-700 dark:text-rose-400 hover:bg-rose-500/25"
-                  : "text-muted-foreground/50 hover:bg-muted/40"
-              )}
-            >
-              {day}
-              {challenge && (
-                <span className="absolute bottom-0.5 size-1 rounded-full bg-current opacity-60" />
-              )}
-            </div>
-          )
-        })}
-      </div>
-
-      {/* Legend */}
-      <div className="flex items-center gap-4 text-[10px] text-muted-foreground pt-1">
-        {[
-          { color: "bg-emerald-500/40", label: "≥60% acceptance" },
-          { color: "bg-amber-500/40", label: "30–60%" },
-          { color: "bg-rose-500/40", label: "<30%" },
-          { color: "bg-muted/60", label: "No challenge" },
-        ].map(({ color, label }) => (
-          <span key={label} className="flex items-center gap-1">
-            <span className={cn("size-2 rounded-sm", color)} />
-            {label}
-          </span>
-        ))}
-      </div>
-    </div>
+            return (
+              <div
+                key={dateStr}
+                title={
+                  challenge
+                    ? `${challenge.problem_title} (${challenge.problem_difficulty})${
+                        challenge.total_attempts > 0 ? ` — ${challenge.acceptance_rate}% acceptance` : ""
+                      }`
+                    : undefined
+                }
+                className={cn(
+                  "flex items-center justify-center aspect-square rounded-md text-xs font-medium select-none",
+                  isToday && "ring-1 ring-primary",
+                  challenge
+                    ? "bg-primary/15 text-primary font-semibold"
+                    : "text-muted-foreground/60"
+                )}
+              >
+                {day}
+              </div>
+            )
+          })}
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
 export function AdminDailyChallengesTab({
   challenges,
   topSolvers,
-  totalProblems,
 }: AdminDailyChallengesTabProps) {
-  const [subTab, setSubTab] = useState("calendar")
+  const [page, setPage] = useState(0)
+  const [pageSize, setPageSize] = useState(10)
 
-  const scheduled = challenges.length
-  const totalAttempts = challenges.reduce((sum, c) => sum + c.total_attempts, 0)
-  const avgAcceptance =
-    challenges.length > 0
-      ? Math.round(challenges.reduce((sum, c) => sum + c.acceptance_rate, 0) / challenges.length)
-      : 0
-
-  const recentChallenges = useMemo(
-    () => [...challenges].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 20),
+  const sortedChallenges = useMemo(
+    () => [...challenges].sort((a, b) => b.date.localeCompare(a.date)),
     [challenges]
   )
 
+  const paginatedChallenges = useMemo(() => {
+    const start = page * pageSize
+    return sortedChallenges.slice(start, start + pageSize)
+  }, [sortedChallenges, page, pageSize])
+
   return (
-    <div className="space-y-5 animate-in fade-in-50 duration-200">
-      {/* KPI Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Total Scheduled */}
-        <Card className="p-4 bg-background/40 backdrop-blur-sm rounded-lg border flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground font-medium">Total Scheduled</span>
-            <span className="text-[10px] font-mono text-muted-foreground bg-muted/60 px-1.5 py-0.5 rounded">Calendar</span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-foreground mt-2">{scheduled}</div>
-          <div className="mt-2 text-[11px] text-muted-foreground flex items-center justify-between">
-            <span>Library coverage</span>
-            <span className="font-mono font-semibold text-foreground">
-              {totalProblems > 0 ? Math.round((scheduled / totalProblems) * 100) : 0}% of problems
-            </span>
-          </div>
-          <div className="w-full bg-muted/50 rounded-full h-1 mt-1.5 overflow-hidden">
-            <div
-              className="bg-primary h-full rounded-full transition-all"
-              style={{ width: `${totalProblems > 0 ? Math.min((scheduled / totalProblems) * 100, 100) : 0}%` }}
-            />
-          </div>
-        </Card>
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Left: Daily Challenges History Table */}
+      <div className="lg:col-span-8">
+        <Card className="py-0 shadow-none overflow-hidden">
+          <CardHeader className="px-5 py-4 border-b">
+            <CardTitle className="text-sm font-semibold">Daily Challenges</CardTitle>
+            <CardDescription className="text-xs">
+              Automatically rotated daily ({challenges.length} days)
+            </CardDescription>
+          </CardHeader>
 
-        {/* Card 2: Total Attempts */}
-        <Card className="p-4 bg-background/40 backdrop-blur-sm rounded-lg border flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground font-medium">Total Attempts</span>
-            <span className="text-[10px] font-mono text-muted-foreground bg-muted/60 px-1.5 py-0.5 rounded">Activity</span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-foreground mt-2">{totalAttempts.toLocaleString()}</div>
-          <div className="mt-2 text-[11px] text-muted-foreground flex items-center justify-between">
-            <span>Avg per challenge</span>
-            <span className="font-mono font-semibold text-foreground">
-              {scheduled > 0 ? Math.round(totalAttempts / scheduled) : 0} solves
-            </span>
-          </div>
-          <div className="w-full bg-muted/50 rounded-full h-1 mt-1.5 overflow-hidden">
-            <div className="bg-primary h-full rounded-full w-full" />
-          </div>
-        </Card>
-
-        {/* Card 3: Avg Acceptance */}
-        <Card className="p-4 bg-background/40 backdrop-blur-sm rounded-lg border flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground font-medium">Avg. Acceptance</span>
-            <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">Healthy</span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-foreground mt-2">{avgAcceptance}%</div>
-          <div className="mt-2 text-[11px] text-muted-foreground flex items-center justify-between">
-            <span>Difficulty target</span>
-            <span className="font-mono font-semibold text-muted-foreground">40% - 70%</span>
-          </div>
-          <div className="w-full bg-muted/50 rounded-full h-1 mt-1.5 overflow-hidden">
-            <div
-              className={cn(
-                "h-full rounded-full transition-all",
-                avgAcceptance >= 60 ? "bg-emerald-500" : avgAcceptance >= 40 ? "bg-amber-500" : "bg-rose-500"
-              )}
-              style={{ width: `${Math.min(avgAcceptance, 100)}%` }}
-            />
-          </div>
-        </Card>
-
-        {/* Card 4: Active Streaks */}
-        <Card className="p-4 bg-background/40 backdrop-blur-sm rounded-lg border flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground font-medium">Active Streaks</span>
-            <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded">Daily Active</span>
-          </div>
-          <div className="text-2xl font-bold font-mono text-amber-500 mt-2">{topSolvers.filter(s => s.potd_streak >= 1).length}</div>
-          <div className="mt-2 text-[11px] text-muted-foreground flex items-center justify-between">
-            <span>Students on streak</span>
-            <span className="font-mono font-semibold text-foreground">
-              {topSolvers.filter(s => s.potd_streak >= 7).length} over 7d
-            </span>
-          </div>
-          <div className="w-full bg-muted/50 rounded-full h-1 mt-1.5 overflow-hidden">
-            <div
-              className="bg-amber-500 h-full rounded-full transition-all"
-              style={{ width: `${Math.min((topSolvers.filter(s => s.potd_streak >= 1).length / 20) * 100, 100)}%` }}
-            />
-          </div>
-        </Card>
-      </div>
-
-      {/* Sub-tabs */}
-      <Tabs value={subTab} onValueChange={setSubTab}>
-        <TabsList className="h-8 bg-muted/50 p-1 rounded-xl gap-1">
-          {[
-            { value: "calendar", label: "Calendar View" },
-            { value: "history", label: "Challenge History" },
-          ].map(({ value, label }) => (
-            <TabsTrigger
-              key={value}
-              value={value}
-              className="rounded-lg px-3.5 h-6 text-xs font-medium data-[state=active]:bg-background data-[state=active]:shadow-sm"
-            >
-              {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-
-        {/* Calendar */}
-        <TabsContent value="calendar" className="mt-4">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2">
-              <Card className="py-0 bg-background/40 backdrop-blur-sm">
-                <CardHeader className="p-5 pb-4 border-b">
-                  <CardTitle className="text-sm font-semibold text-foreground">
-                    Schedule Overview
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    Green = high acceptance, Amber = moderate, Red = difficult. Dots indicate scheduled challenges.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="p-5">
-                  <CalendarView challenges={challenges} />
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Recent challenges sidebar */}
-            <div>
-              <Card className="py-0 bg-background/40 backdrop-blur-sm h-full">
-                <CardHeader className="p-5 pb-4 border-b">
-                  <CardTitle className="text-sm font-semibold text-foreground">
-                    Recent Challenges
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-3 space-y-2 max-h-80 overflow-y-auto">
-                  {recentChallenges.slice(0, 10).map((c) => (
-                    <div
-                      key={c.id}
-                      className="flex items-center gap-2.5 p-2.5 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors text-xs border border-border/40"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className="font-semibold text-foreground truncate">{c.problem_title}</p>
-                        <p className="text-[10px] text-muted-foreground">{c.date.slice(0, 10)}</p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <span className={cn("text-[10px] font-bold px-1.5 py-0.5 rounded", DIFFICULTY_COLORS[c.problem_difficulty])}>
-                          {c.problem_difficulty}
-                        </span>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">
-                          {c.acceptance_rate}% AC
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            </div>
-          </div>
-        </TabsContent>
-
-        {/* History Table */}
-        <TabsContent value="history" className="mt-4">
-          <Card className="py-0 bg-background/40 backdrop-blur-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <Table className="min-w-[700px] text-xs">
+          <CardContent className="p-0">
+            {sortedChallenges.length === 0 ? (
+              <Empty className="py-16 border-0">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <CalendarIcon className="size-5" />
+                  </EmptyMedia>
+                  <EmptyTitle className="text-sm">No daily challenges yet</EmptyTitle>
+                  <EmptyDescription className="text-xs">
+                    Challenges assigned by the daily cron job will appear here.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <Table>
                 <TableHeader>
-                  <TableRow className="bg-muted/40 border-b border-border/50 text-xs font-bold text-muted-foreground uppercase tracking-wider select-none hover:bg-muted/40">
-                    <TableHead className="px-4 py-3">Date</TableHead>
-                    <TableHead className="px-4 py-3">Problem</TableHead>
-                    <TableHead className="px-4 py-3 text-center">Difficulty</TableHead>
-                    <TableHead className="px-4 py-3 text-center">Attempts</TableHead>
-                    <TableHead className="px-4 py-3 text-center">Solved</TableHead>
-                    <TableHead className="px-4 py-3 text-center">Acceptance</TableHead>
-                    <TableHead className="px-4 py-3 w-40">Rate Bar</TableHead>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="pl-5 w-28">Date</TableHead>
+                    <TableHead>Problem</TableHead>
+                    <TableHead className="w-24 text-center">Difficulty</TableHead>
+                    <TableHead className="w-28 pr-5 text-right">Acceptance</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {recentChallenges.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="text-center py-16 text-muted-foreground/50">
-                        <Calendar className="size-8 mx-auto mb-2 stroke-[1.2]" />
-                        <p className="text-xs font-semibold uppercase tracking-widest">No challenges found</p>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    recentChallenges.map((c, idx) => {
-                      const isEven = idx % 2 === 0
-                      const rateColor =
-                        c.acceptance_rate >= 60
-                          ? "[&>div]:bg-emerald-500"
-                          : c.acceptance_rate >= 30
-                          ? "[&>div]:bg-amber-500"
-                          : "[&>div]:bg-rose-500"
-                      return (
-                        <TableRow
-                          key={c.id}
-                          className={cn(
-                            "border-b border-border/30 transition-colors",
-                            isEven ? "bg-transparent" : "bg-muted/20"
-                          )}
-                        >
-                          <TableCell className="px-4 py-3 font-mono text-muted-foreground">
-                            {c.date.slice(0, 10)}
-                          </TableCell>
-                          <TableCell className="px-4 py-3 font-semibold text-foreground max-w-48">
-                            <span className="truncate block">{c.problem_title}</span>
-                          </TableCell>
-                          <TableCell className="px-4 py-3 text-center">
-                            <span className={cn("text-[10px] font-bold px-1.5 py-0.5 rounded", DIFFICULTY_COLORS[c.problem_difficulty])}>
-                              {c.problem_difficulty}
-                            </span>
-                          </TableCell>
-                          <TableCell className="px-4 py-3 text-center font-mono font-semibold">{c.total_attempts}</TableCell>
-                          <TableCell className="px-4 py-3 text-center font-mono font-semibold text-emerald-600 dark:text-emerald-400">{c.total_solved}</TableCell>
-                          <TableCell className="px-4 py-3 text-center font-mono font-bold">
-                            {c.acceptance_rate}%
-                          </TableCell>
-                          <TableCell className="px-4 py-3">
-                            <Progress value={c.acceptance_rate} className={cn("h-1.5 bg-muted", rateColor)} />
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })
-                  )}
+                  {paginatedChallenges.map((c) => {
+                    const dateKey = c.date.slice(0, 10)
+                    return (
+                      <TableRow key={c.id || dateKey}>
+                        <TableCell className="pl-5 py-3 font-mono text-xs text-muted-foreground">
+                          {dateKey}
+                        </TableCell>
+                        <TableCell className="py-3 font-medium text-sm text-foreground">
+                          <span className="truncate block max-w-md">{c.problem_title}</span>
+                        </TableCell>
+                        <TableCell className="py-3 text-center">
+                          <Badge
+                            variant="outline"
+                            className={cn("text-[11px]", DIFFICULTY_STYLES[c.problem_difficulty])}
+                          >
+                            {c.problem_difficulty}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="py-3 pr-5 text-right font-mono text-xs text-muted-foreground">
+                          {c.total_attempts > 0 ? `${c.acceptance_rate}%` : "—"}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
                 </TableBody>
               </Table>
-            </div>
-          </Card>
-        </TabsContent>
+            )}
+          </CardContent>
 
+          {sortedChallenges.length > 0 && (
+            <TablePaginationBar
+              total={sortedChallenges.length}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize)
+                setPage(0)
+              }}
+              itemName="challenges"
+              pageSizeOptions={[10, 20, 50]}
+            />
+          )}
+        </Card>
+      </div>
 
-      </Tabs>
+      {/* Right: Read-only Calendar + Current Streaks */}
+      <div className="lg:col-span-4 space-y-4">
+        <CalendarCard challenges={challenges} />
+        <TopStreaksCard items={topSolvers} limit={5} />
+      </div>
     </div>
   )
 }

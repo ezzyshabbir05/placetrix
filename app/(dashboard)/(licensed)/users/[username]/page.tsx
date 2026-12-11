@@ -162,7 +162,7 @@ export default async function UserReportPage({ params }: PageProps) {
     (adminSupabase as any).rpc("get_user_global_stats", { p_user_id: targetProfile.id }),
     (adminSupabase as any)
       .from("logiclab_user_stats")
-      .select("total_points, current_streak, longest_streak")
+      .select("total_points, current_streak, longest_streak, last_solve_date")
       .eq("user_id", targetProfile.id)
       .maybeSingle(),
     (adminSupabase as any)
@@ -343,9 +343,16 @@ export default async function UserReportPage({ params }: PageProps) {
   }
   if (currentStreak > maxStreak) maxStreak = currentStreak;
 
-  // Harmonize with authoritative database stats in logiclab_user_stats
+  // Harmonize with authoritative database stats in logiclab_user_stats (only trust current_streak if last_solve_date is active)
   if (targetUserStats) {
-    if (typeof targetUserStats.current_streak === "number" && targetUserStats.current_streak > currentStreak) {
+    const isDbStreakActive =
+      targetUserStats.last_solve_date === todayStr ||
+      targetUserStats.last_solve_date === yesterdayStr;
+    if (
+      isDbStreakActive &&
+      typeof targetUserStats.current_streak === "number" &&
+      targetUserStats.current_streak > currentStreak
+    ) {
       currentStreak = targetUserStats.current_streak;
     }
     if (typeof targetUserStats.longest_streak === "number" && targetUserStats.longest_streak > maxStreak) {
