@@ -192,6 +192,12 @@ const CompactTestCard = React.memo(function CompactTestCard({
             Edit Settings
           </Link>
         </ContextMenuItem>
+        <ContextMenuItem asChild>
+          <Link href={`/tests/new/edit?cloneFrom=${test.id}`} prefetch={false}>
+            <CalendarClock className="size-4 mr-2" />
+            Clone &amp; Reschedule
+          </Link>
+        </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
   )

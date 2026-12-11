@@ -1814,6 +1814,13 @@ export function InstituteTestDetailClient({
               <Pencil className={cn('mr-2', 'h-3.5', 'w-3.5')} />
               Edit Test
             </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => router.push(`/tests/new/edit?cloneFrom=${test.id}`)}
+              disabled={anyLoading}
+            >
+              <CalendarClock className={cn('mr-2', 'h-3.5', 'w-3.5')} />
+              Clone &amp; Reschedule
+            </DropdownMenuItem>
 
             <DropdownMenuSeparator />
 

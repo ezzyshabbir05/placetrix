@@ -87,6 +87,54 @@ export type InitialTestData = {
   questions: LocalQuestion[]
   sections: LocalSection[]
   status: "draft" | "published"
+  folder_id?: string | null
+}
+
+export type PastTestSummary = {
+  id: string
+  title: string
+  status: "draft" | "published" | "archived"
+  available_from: string | null
+  available_until: string | null
+  created_at: string
+  folder_id: string | null
+  folder_name: string | null
+  question_count: number
+}
+
+export type PastTestQuestionItem = {
+  id: string
+  question_text: string
+  question_type: "single_correct" | "multiple_correct" | "essay"
+  marks: number
+  order_index: number
+  explanation: string
+  section_id: string | null
+  section_name: string | null
+  tag_names: string[]
+  options: { option_text: string; is_correct: boolean }[]
+  min_words?: number
+  max_words?: number
+  rubric_guidelines?: string
+}
+
+export type PastTestQuestionsResult = {
+  test: {
+    id: string
+    title: string
+    available_from: string | null
+    available_until: string | null
+    status: string
+    folder_id: string | null
+  }
+  sections: {
+    id: string
+    name: string
+    description: string
+    time_limit_minutes: string
+    pass_percentage: string
+  }[]
+  questions: PastTestQuestionItem[]
 }
 
 export type GenerateQuestionsResult = {
@@ -241,7 +289,7 @@ export async function loadTestAction(
     (supabase as any)
       .from("tests")
       .select(`
-        title, description, instructions,
+        title, description, instructions, folder_id,
         time_limit_seconds, available_from, available_until, status,
         shuffle_questions, shuffle_options, strict_mode, pass_percentage,
         test_questions (
@@ -287,6 +335,7 @@ export async function loadTestAction(
       cohort_ids: cohortIds,
     },
     status: test.status as "draft" | "published",
+    folder_id: test.folder_id ?? null,
     sections: (rawSections ?? []).map((s: any) => ({
       id: s.id,
       name: s.name,
@@ -931,6 +980,148 @@ export async function uploadTestImagesAction(
   } catch (err: any) {
     console.error("[STORAGE] uploadTestImagesAction error:", err)
     return { success: false, urlMap: {}, error: err.message || "Failed to upload image." }
+  }
+}
+
+// ─── Reuse / Import Questions from Past Scheduled Tests ───────────────────────
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export async function listPastTestsAction(
+  excludeTestId?: string,
+  search?: string
+): Promise<PastTestSummary[]> {
+  const profile = await requireTestManager()
+  const supabase = await createClient()
+
+  let query = (supabase as any)
+    .from("tests")
+    .select(`
+      id, title, status, available_from, available_until, created_at, folder_id,
+      test_folders ( name ),
+      test_questions ( count )
+    `)
+    .eq("institute_id", profile.institute_id)
+
+  if (excludeTestId && UUID_REGEX.test(excludeTestId)) {
+    query = query.neq("id", excludeTestId)
+  }
+
+  const trimmed = search?.trim()
+  if (trimmed) {
+    query = query.ilike("title", `%${trimmed}%`)
+  }
+
+  const { data, error } = await query
+    .order("available_from", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false })
+    .limit(60)
+
+  if (error) {
+    console.error("[listPastTestsAction] Query error:", error)
+    throw new Error(getFriendlyErrorMessage(error, "Failed to load previous tests."))
+  }
+
+  return (data ?? []).map((t: any): PastTestSummary => {
+    const rawCount = Array.isArray(t.test_questions)
+      ? t.test_questions[0]?.count
+      : t.test_questions?.count
+    return {
+      id: t.id,
+      title: t.title ?? "Untitled Test",
+      status: (t.status as PastTestSummary["status"]) ?? "draft",
+      available_from: t.available_from ?? null,
+      available_until: t.available_until ?? null,
+      created_at: t.created_at,
+      folder_id: t.folder_id ?? null,
+      folder_name: t.test_folders?.name ?? null,
+      question_count: Number(rawCount ?? 0),
+    }
+  })
+}
+
+export async function getPastTestQuestionsAction(
+  sourceTestId: string
+): Promise<PastTestQuestionsResult | null> {
+  if (!sourceTestId || !UUID_REGEX.test(sourceTestId)) return null
+  const profile = await requireTestManager()
+  const supabase = await createClient()
+
+  const [{ data: test, error: testError }, { data: rawSections, error: secError }] = await Promise.all([
+    (supabase as any)
+      .from("tests")
+      .select(`
+        id, title, available_from, available_until, status, folder_id,
+        test_questions (
+          id, question_text, question_type, marks, order_index, explanation, section_id,
+          min_words, max_words, rubric_guidelines,
+          test_question_options ( id, option_text, is_correct, order_index ),
+          question_tags ( test_question_tags ( id, name ) )
+        )
+      `)
+      .eq("id", sourceTestId)
+      .eq("institute_id", profile.institute_id)
+      .maybeSingle(),
+    (supabase as any)
+      .from("test_sections")
+      .select("id, name, description, order_index, time_limit_seconds, pass_percentage")
+      .eq("test_id", sourceTestId)
+      .order("order_index"),
+  ])
+
+  if (testError) {
+    console.error("[getPastTestQuestionsAction] Test query error:", testError)
+    throw new Error(getFriendlyErrorMessage(testError, "Failed to load questions from selected test."))
+  }
+  if (secError) {
+    console.error("[getPastTestQuestionsAction] Sections query error:", secError)
+  }
+  if (!test) return null
+
+  const sectionNameMap = new Map<string, string>(
+    (rawSections ?? []).map((s: any) => [s.id, s.name])
+  )
+
+  return {
+    test: {
+      id: test.id,
+      title: test.title ?? "Untitled Test",
+      available_from: test.available_from ?? null,
+      available_until: test.available_until ?? null,
+      status: test.status ?? "draft",
+      folder_id: test.folder_id ?? null,
+    },
+    sections: (rawSections ?? []).map((s: any) => ({
+      id: s.id,
+      name: s.name,
+      description: s.description ?? "",
+      time_limit_minutes: s.time_limit_seconds ? String(Math.round(s.time_limit_seconds / 60)) : "30",
+      pass_percentage: s.pass_percentage != null ? String(s.pass_percentage) : "50",
+    })),
+    questions: (test.test_questions ?? [])
+      .sort((a: any, b: any) => (a.order_index ?? 0) - (b.order_index ?? 0))
+      .map((q: any): PastTestQuestionItem => ({
+        id: q.id,
+        question_text: q.question_text,
+        question_type: q.question_type,
+        marks: Number(q.marks ?? 1),
+        order_index: q.order_index ?? 0,
+        explanation: q.explanation ?? "",
+        section_id: q.section_id ?? null,
+        section_name: q.section_id ? (sectionNameMap.get(q.section_id) ?? null) : null,
+        min_words: q.min_words ?? 180,
+        max_words: q.max_words ?? 220,
+        rubric_guidelines: q.rubric_guidelines ?? "",
+        tag_names: (q.question_tags ?? [])
+          .map((qt: any) => qt.test_question_tags?.name)
+          .filter(Boolean),
+        options: (q.test_question_options ?? [])
+          .sort((a: any, b: any) => (a.order_index ?? 0) - (b.order_index ?? 0))
+          .map((o: any) => ({
+            option_text: o.option_text ?? "",
+            is_correct: Boolean(o.is_correct),
+          })),
+      })),
   }
 }
 

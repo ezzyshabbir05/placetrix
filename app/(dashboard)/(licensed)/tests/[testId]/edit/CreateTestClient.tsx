@@ -24,11 +24,12 @@ import {
 } from "@/components/ui/accordion"
 import { DateTimePicker } from "@/components/datetime-picker"
 import { InlineRichText } from "@/components/others/rich-text"
-import { cn } from "@/lib/utils"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { cn, formatDateTime } from "@/lib/utils"
 import {
   Loader2, Save, Send, AlertCircle, AlertTriangle, BookOpen, CheckCircle2, Circle, Plus, Tag, X,
   PlusCircle, Sparkles, Upload, Trash2, Pencil, ChevronDown, ChevronUp, Info, FileJson, Image,
-  GripVertical, Layers, Check, Eye, Code, Clock, ArrowUp
+  GripVertical, Layers, Check, Eye, Code, Clock, ArrowUp, History, Search, ArrowLeft, CalendarClock
 } from "lucide-react"
 import {
   Combobox,
@@ -66,16 +67,21 @@ import {
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 
-import type {
-  SettingsForm,
-  LocalQuestion,
-  LocalSection,
-  SectionForm,
-  QuestionForm,
-  OptionForm,
-  AiGenerateForm,
-  InitialTestData,
-  GenerateQuestionsResult,
+import {
+  listPastTestsAction,
+  getPastTestQuestionsAction,
+  type SettingsForm,
+  type LocalQuestion,
+  type LocalSection,
+  type SectionForm,
+  type QuestionForm,
+  type OptionForm,
+  type AiGenerateForm,
+  type InitialTestData,
+  type GenerateQuestionsResult,
+  type PastTestSummary,
+  type PastTestQuestionItem,
+  type PastTestQuestionsResult,
 } from "./actions"
 import {
   uploadStagedTestImages,
@@ -93,6 +99,7 @@ interface Props {
   onPublish: (id: string, settings: SettingsForm, questions: LocalQuestion[], sections: LocalSection[], folderId?: string) => Promise<void>
   cohortOptions?: CohortOption[]
   initialFolderId?: string
+  clonedFromTitle?: string
 }
 
 const EMPTY_SETTINGS: SettingsForm = {
@@ -155,6 +162,7 @@ export function CreateTestClient({
   onPublish,
   cohortOptions,
   initialFolderId,
+  clonedFromTitle,
 }: Props) {
   const isEditMode = propTestId !== undefined
   const [testId] = useState<string>(() => propTestId ?? crypto.randomUUID())
@@ -262,13 +270,19 @@ export function CreateTestClient({
         }
       }
       await onSaveDraft(testId, settingsForDb(settings), finalQuestions, sections, initialFolderId)
+      if (!isEditMode && typeof window !== "undefined") {
+        const nextUrl = initialFolderId
+          ? `/tests/${testId}/edit?folderId=${encodeURIComponent(initialFolderId)}`
+          : `/tests/${testId}/edit`
+        window.history.replaceState(null, "", nextUrl)
+      }
       toast.success("Draft saved.")
     } catch (err: any) {
       toast.error(getFriendlyErrorMessage(err, "Failed to save draft. Please try again."))
     } finally {
       setIsSaving(false)
     }
-  }, [testId, settings, questions, sections, onSaveDraft, canSave, titleValid])
+  }, [testId, isEditMode, settings, questions, sections, onSaveDraft, canSave, titleValid, initialFolderId])
 
   const handlePublish = useCallback(async () => {
     if (!canSave) {
@@ -309,7 +323,7 @@ export function CreateTestClient({
       toast.error(getFriendlyErrorMessage(err, "Failed to publish. Please try again."))
       setIsPublishing(false)
     }
-  }, [testId, settings, questions, sections, onPublish, canSave, titleValid])
+  }, [testId, settings, questions, sections, onPublish, canSave, titleValid, initialFolderId])
 
   const containerRef = useRef<HTMLDivElement>(null)
   const [showScrollTop, setShowScrollTop] = useState(false)
@@ -424,6 +438,17 @@ export function CreateTestClient({
           </div>
         </div>
 
+        {/* ── Cloned Schedule Banner ── */}
+        {clonedFromTitle && (
+          <div className="rounded-lg border border-primary/25 bg-primary/5 px-4 py-3 flex items-start sm:items-center gap-3 text-xs text-muted-foreground">
+            <CalendarClock className="size-4 text-primary shrink-0 mt-0.5 sm:mt-0" />
+            <p>
+              Cloned from <strong className="text-foreground">{clonedFromTitle}</strong>. Schedule dates have been cleared — set a new{" "}
+              <strong className="text-foreground">Available From / Until</strong> window and review questions before publishing.
+            </p>
+          </div>
+        )}
+
         {/* ── Settings ── */}
         <SettingsFormComponent
           values={settings}
@@ -433,6 +458,7 @@ export function CreateTestClient({
 
         {/* ── Unified Test Content Panel (Sections + Questions with Drag and Drop) ── */}
         <TestContentPanel
+          currentTestId={isEditMode ? testId : undefined}
           sections={sections}
           setSections={setSections}
           questions={questions}
@@ -707,6 +733,7 @@ function SettingsFormComponent({ values, onChange, cohortOptions }: SettingsForm
 // ─── Sub-Component: TestContentPanel (Unified Sections & Questions with Drag and Drop) ───
 
 interface TestContentPanelProps {
+  currentTestId?: string
   sections: LocalSection[]
   setSections: React.Dispatch<React.SetStateAction<LocalSection[]>>
   questions: LocalQuestion[]
@@ -717,6 +744,7 @@ interface TestContentPanelProps {
 }
 
 function TestContentPanel({
+  currentTestId,
   sections,
   setSections,
   questions,
@@ -731,6 +759,7 @@ function TestContentPanel({
 
   const [aiSheetOpen, setAiSheetOpen] = useState(false)
   const [importSheetOpen, setImportSheetOpen] = useState(false)
+  const [reuseSheetOpen, setReuseSheetOpen] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(null)
 
   const totalMarks = questions.reduce((sum, q) => sum + q.marks, 0)
@@ -766,6 +795,11 @@ function TestContentPanel({
   function openImportJson(secId?: string) {
     setTargetSectionId(secId ?? sections[0]?.id ?? null)
     setImportSheetOpen(true)
+  }
+
+  function openReusePast(secId?: string) {
+    setTargetSectionId(secId ?? sections[0]?.id ?? null)
+    setReuseSheetOpen(true)
   }
 
   function handleQuestionSave(form: QuestionForm, sectionId: string) {
@@ -835,6 +869,103 @@ function TestContentPanel({
     setQuestions((prev) => [...prev, ...newLocals])
     setImportSheetOpen(false)
   }
+
+  function buildClonedLocalQuestion(
+    item: PastTestQuestionItem,
+    sectionId: string,
+    orderIndex: number
+  ): LocalQuestion {
+    return {
+      id: crypto.randomUUID(),
+      question_text: item.question_text,
+      question_type: item.question_type,
+      marks: item.marks > 0 ? item.marks : 1,
+      order_index: orderIndex,
+      explanation: item.explanation ?? "",
+      tag_names: (item.tag_names ?? []).map((t) => normalizeTag(t, availableTags)),
+      options: (item.options ?? []).map((opt) => ({
+        _key: crypto.randomUUID(),
+        option_text: opt.option_text,
+        is_correct: Boolean(opt.is_correct),
+      })),
+      section_id: sectionId,
+      min_words: item.question_type === "essay" ? (item.min_words ?? 180) : undefined,
+      max_words: item.question_type === "essay" ? (item.max_words ?? 220) : undefined,
+      rubric_guidelines: item.question_type === "essay" ? (item.rubric_guidelines ?? "") : undefined,
+    }
+  }
+
+  function handleReusePastImport(items: PastTestQuestionItem[], sectionId: string) {
+    if (items.length === 0) return
+    const finalSecId = sectionId || sections[0]?.id || crypto.randomUUID()
+    setQuestions((prev) => {
+      const startIndex = prev.length
+      const cloned = items.map((item, idx) =>
+        buildClonedLocalQuestion(item, finalSecId, startIndex + idx + 1)
+      )
+      return [...prev, ...cloned]
+    })
+    setReuseSheetOpen(false)
+    const targetName = sections.find((s) => s.id === finalSecId)?.name ?? "section"
+    toast.success(`Imported ${items.length} question${items.length !== 1 ? "s" : ""} into "${targetName}"`)
+  }
+
+  function handleReusePastAsNewSections(
+    groups: {
+      name: string
+      description: string
+      time_limit_minutes: string
+      pass_percentage: string
+      questions: PastTestQuestionItem[]
+    }[]
+  ) {
+    if (groups.length === 0) return
+
+    const isDefaultEmptyPlaceholder =
+      sections.length === 1 &&
+      questions.length === 0 &&
+      sections[0].name.trim() === "Section A" &&
+      !sections[0].description.trim() &&
+      !groups.some((g) => g.name.trim().toLowerCase() === "section a")
+
+    const updatedSections = isDefaultEmptyPlaceholder ? [] : [...sections]
+    const createdQuestions: LocalQuestion[] = []
+    let nextOrder = questions.length + 1
+
+    for (const group of groups) {
+      const normalizedName = group.name.trim().toLowerCase()
+      let targetSec = updatedSections.find(
+        (s) => s.name.trim().toLowerCase() === normalizedName
+      )
+      if (!targetSec) {
+        targetSec = {
+          id: crypto.randomUUID(),
+          name: group.name.trim() || `Section ${String.fromCharCode(65 + updatedSections.length)}`,
+          description: group.description ?? "",
+          order_index: updatedSections.length + 1,
+          time_limit_minutes: group.time_limit_minutes || "30",
+          pass_percentage: group.pass_percentage || "50",
+          section_total_marks: "",
+        }
+        updatedSections.push(targetSec)
+      }
+      for (const item of group.questions) {
+        createdQuestions.push(buildClonedLocalQuestion(item, targetSec.id, nextOrder++))
+      }
+    }
+
+    setSections(updatedSections)
+    setQuestions((prev) => [...prev, ...createdQuestions])
+    setReuseSheetOpen(false)
+    toast.success(
+      `Imported ${createdQuestions.length} question${createdQuestions.length !== 1 ? "s" : ""} across ${groups.length} section${groups.length !== 1 ? "s" : ""}`
+    )
+  }
+
+  const existingQuestionTexts = useMemo(
+    () => new Set(questions.map((q) => q.question_text.trim().toLowerCase()).filter(Boolean)),
+    [questions]
+  )
 
   function handleDeleteQuestion(id: string) {
     setQuestions((prev) =>
@@ -1004,6 +1135,9 @@ function TestContentPanel({
             </div>
 
             <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => openReusePast()}>
+                <History className="mr-1.5 size-4 text-primary" /> Reuse Past Questions
+              </Button>
               <Button size="sm" variant="outline" onClick={() => openAiGenerate()}>
                 <Sparkles className="mr-1.5 size-4 text-violet-500" /> Trixy AI Generate
               </Button>
@@ -1047,6 +1181,7 @@ function TestContentPanel({
                       onDelete={() => handleDeleteSection(sec.id)}
                       onAddQuestion={() => openAddQuestion(sec.id)}
                       onAiGenerate={() => openAiGenerate(sec.id)}
+                      onReusePast={() => openReusePast(sec.id)}
                       onDistributeMarks={(perQ) => handleDistributeMarks(sec.id, perQ)}
                       onEditQuestion={openEditQuestion}
                       onDeleteQuestion={handleDeleteQuestion}
@@ -1098,6 +1233,9 @@ function TestContentPanel({
               explanation: editingQuestion.explanation,
               options: editingQuestion.options,
               tag_names: editingQuestion.tag_names,
+              min_words: editingQuestion.min_words,
+              max_words: editingQuestion.max_words,
+              rubric_guidelines: editingQuestion.rubric_guidelines,
             }
             : undefined
         }
@@ -1124,6 +1262,17 @@ function TestContentPanel({
         defaultSectionId={targetSectionId}
         onImport={handleJsonImport}
       />
+
+      <ReusePastQuestionsSheet
+        open={reuseSheetOpen}
+        onOpenChange={setReuseSheetOpen}
+        currentTestId={currentTestId}
+        sections={sections}
+        defaultSectionId={targetSectionId}
+        existingQuestionTexts={existingQuestionTexts}
+        onImport={handleReusePastImport}
+        onImportAsNewSections={handleReusePastAsNewSections}
+      />
     </>
   )
 }
@@ -1144,6 +1293,7 @@ interface SortableSectionCardProps {
   onDelete: () => void
   onAddQuestion: () => void
   onAiGenerate: () => void
+  onReusePast: () => void
   onDistributeMarks: (totalMarks: number) => void
   onEditQuestion: (q: LocalQuestion) => void
   onDeleteQuestion: (id: string) => void
@@ -1163,6 +1313,7 @@ function SortableSectionCard({
   onDelete,
   onAddQuestion,
   onAiGenerate,
+  onReusePast,
   onDistributeMarks,
   onEditQuestion,
   onDeleteQuestion,
@@ -1187,6 +1338,7 @@ function SortableSectionCard({
   const [descInput, setDescInput] = useState(section.description ?? "")
   const [isDistributing, setIsDistributing] = useState(false)
   const [distributeInput, setDistributeInput] = useState("")
+  const [isCollapsed, setIsCollapsed] = useState(false)
 
   const sectionMarks = questions.reduce((sum, q) => sum + q.marks, 0)
 
@@ -1404,6 +1556,17 @@ function SortableSectionCard({
             size="sm"
             variant="ghost"
             className="h-7 text-xs px-2"
+            onClick={onReusePast}
+            title="Reuse questions from previous or last scheduled tests"
+          >
+            <History className="mr-1 size-3.5" />
+            Past Qs
+          </Button>
+
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 text-xs px-2"
             onClick={onAiGenerate}
             title="Generate AI questions for this section"
           >
@@ -1420,6 +1583,19 @@ function SortableSectionCard({
             <Plus className="mr-1 size-3.5" />
             Add Question
           </Button>
+
+          {questions.length > 0 && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-7 text-muted-foreground hover:text-foreground"
+              onClick={() => setIsCollapsed((c) => !c)}
+              title={isCollapsed ? "Expand questions" : "Collapse questions"}
+            >
+              {isCollapsed ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+            </Button>
+          )}
 
           {canDelete && (
             <Button
@@ -1485,40 +1661,62 @@ function SortableSectionCard({
         </div>
       </div>
 
-      <div className="p-3 sm:p-4 space-y-2">
-        <SortableContext
-          items={questions.map((q) => "q-" + q.id)}
-          strategy={verticalListSortingStrategy}
-        >
-          {questions.length === 0 ? (
-            <div
-              onClick={onAddQuestion}
-              className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed py-8 text-center cursor-pointer transition-colors hover:border-primary/50 hover:bg-primary/5"
-            >
-              <PlusCircle className="size-6 text-muted-foreground/40" />
-              <p className="text-xs font-medium text-muted-foreground">
-                No questions in {section.name} yet.
-              </p>
-              <span className="text-[11px] font-semibold text-primary">
-                + Add Question to {section.name}
-              </span>
-            </div>
-          ) : (
-            <ol className="space-y-2">
-              {questions.map((q, qIdx) => (
-                <SortableQuestionRow
-                  key={q.id}
-                  question={q}
-                  displayIndex={qIdx + 1}
-                  availableTags={availableTags}
-                  onEdit={() => onEditQuestion(q)}
-                  onDelete={() => onDeleteQuestion(q.id)}
-                />
-              ))}
-            </ol>
-          )}
-        </SortableContext>
-      </div>
+      {!isCollapsed && (
+        <div className="p-3 sm:p-4 space-y-2">
+          <SortableContext
+            items={questions.map((q) => "q-" + q.id)}
+            strategy={verticalListSortingStrategy}
+          >
+            {questions.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-8 text-center">
+                <PlusCircle className="size-6 text-muted-foreground/40" />
+                <p className="text-xs font-medium text-muted-foreground">
+                  No questions in {section.name} yet.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={onAddQuestion}>
+                    <Plus className="mr-1 size-3.5" /> Add Question
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" className="h-7 text-xs text-primary" onClick={onReusePast}>
+                    <History className="mr-1 size-3.5" /> Import from Past Tests
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <ScrollArea
+                  type="always"
+                  className={cn(
+                    "w-full",
+                    "[&_[data-slot=scroll-area-viewport]]:max-h-[460px]",
+                    "[&_[data-slot=scroll-area-viewport]]:overscroll-contain",
+                    "[&_[data-slot=scroll-area-thumb]]:bg-muted-foreground/35",
+                    "[&_[data-slot=scroll-area-thumb]]:hover:bg-muted-foreground/55"
+                  )}
+                >
+                  <ol className="space-y-2 pr-3 pb-1">
+                    {questions.map((q, qIdx) => (
+                      <SortableQuestionRow
+                        key={q.id}
+                        question={q}
+                        displayIndex={qIdx + 1}
+                        availableTags={availableTags}
+                        onEdit={() => onEditQuestion(q)}
+                        onDelete={() => onDeleteQuestion(q.id)}
+                      />
+                    ))}
+                  </ol>
+                </ScrollArea>
+                {questions.length > 5 && (
+                  <p className="text-[11px] text-muted-foreground text-right pr-1">
+                    Scroll inside list to view all {questions.length} questions · Drag handles to reorder
+                  </p>
+                )}
+              </>
+            )}
+          </SortableContext>
+        </div>
+      )}
     </div>
   )
 }
@@ -3390,6 +3588,728 @@ function ImportSheet({
           </Button>
         </SheetFooter>
 
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+// ─── Sub-Component: ReusePastQuestionsSheet ───────────────────────────────────
+
+const PRESERVE_SECTIONS_VALUE = "__preserve_sections__"
+
+interface ReusePastQuestionsSheetProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  currentTestId?: string
+  sections: LocalSection[]
+  defaultSectionId?: string | null
+  existingQuestionTexts: Set<string>
+  onImport: (questions: PastTestQuestionItem[], targetSectionId: string) => void
+  onImportAsNewSections: (
+    groups: {
+      name: string
+      description: string
+      time_limit_minutes: string
+      pass_percentage: string
+      questions: PastTestQuestionItem[]
+    }[]
+  ) => void
+}
+
+function derivePastTestStage(t: PastTestSummary): {
+  label: string
+  variant: "default" | "secondary" | "outline"
+} {
+  if (t.status === "draft") return { label: "Draft", variant: "secondary" }
+  if (t.status === "archived") return { label: "Archived", variant: "outline" }
+  const now = Date.now()
+  if (t.available_from && new Date(t.available_from).getTime() > now) {
+    return { label: "Upcoming", variant: "outline" }
+  }
+  if (t.available_until && new Date(t.available_until).getTime() < now) {
+    return { label: "Past", variant: "secondary" }
+  }
+  return { label: "Live", variant: "default" }
+}
+
+function ReusePastQuestionsSheet({
+  open,
+  onOpenChange,
+  currentTestId,
+  sections,
+  defaultSectionId,
+  existingQuestionTexts,
+  onImport,
+  onImportAsNewSections,
+}: ReusePastQuestionsSheetProps) {
+  const [targetSectionId, setTargetSectionId] = useState<string>(
+    defaultSectionId || sections[0]?.id || ""
+  )
+  const [testSearch, setTestSearch] = useState("")
+  const [testFilter, setTestFilter] = useState<"all" | "scheduled" | "drafts">("all")
+  const [tests, setTests] = useState<PastTestSummary[]>([])
+  const [isLoadingTests, setIsLoadingTests] = useState(false)
+  const [testsError, setTestsError] = useState<string | null>(null)
+
+  const [selectedTestId, setSelectedTestId] = useState<string | null>(null)
+  const [selectedDetail, setSelectedDetail] = useState<PastTestQuestionsResult | null>(null)
+  const [isLoadingQuestions, setIsLoadingQuestions] = useState(false)
+  const [questionsError, setQuestionsError] = useState<string | null>(null)
+
+  const [questionSearch, setQuestionSearch] = useState("")
+  const [sourceSectionFilter, setSourceSectionFilter] = useState<string>("all")
+  const [hideAlreadyAdded, setHideAlreadyAdded] = useState(false)
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(new Set())
+  const activeSelectionRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (open) {
+      setTargetSectionId((prev) =>
+        defaultSectionId ||
+        (prev && (prev === PRESERVE_SECTIONS_VALUE || sections.some((s) => s.id === prev))
+          ? prev
+          : sections[0]?.id || "")
+      )
+    }
+  }, [open, defaultSectionId, sections])
+
+  // Fetch institute tests whenever sheet opens or search query updates (debounced)
+  useEffect(() => {
+    if (!open || selectedTestId !== null) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      setIsLoadingTests(true)
+      setTestsError(null)
+      try {
+        const res = await listPastTestsAction(currentTestId, testSearch)
+        if (!cancelled) setTests(res)
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setTestsError(err instanceof Error ? err.message : "Failed to load previous tests.")
+        }
+      } finally {
+        if (!cancelled) setIsLoadingTests(false)
+      }
+    }, testSearch.trim() ? 250 : 0)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [open, selectedTestId, testSearch, currentTestId])
+
+  const lastScheduledTestId = useMemo(() => {
+    if (testSearch.trim()) return null
+    const scheduled = tests.find((t) => t.status === "published" && !!t.available_from && t.question_count > 0)
+      ?? tests.find((t) => t.status === "published" && t.question_count > 0)
+    return scheduled?.id ?? null
+  }, [tests, testSearch])
+
+  const filteredTests = useMemo(() => {
+    return tests.filter((t) => {
+      if (testFilter === "scheduled" && t.status !== "published") return false
+      if (testFilter === "drafts" && t.status !== "draft") return false
+      return true
+    })
+  }, [tests, testFilter])
+
+  async function handleSelectTest(testId: string) {
+    activeSelectionRef.current = testId
+    setSelectedTestId(testId)
+    setSelectedDetail(null)
+    setQuestionsError(null)
+    setQuestionSearch("")
+    setSourceSectionFilter("all")
+    setHideAlreadyAdded(false)
+    setSelectedQuestionIds(new Set())
+    setIsLoadingQuestions(true)
+    try {
+      const detail = await getPastTestQuestionsAction(testId)
+      if (activeSelectionRef.current !== testId) return
+      if (!detail) {
+        setQuestionsError("Could not load questions from this test.")
+        return
+      }
+      setSelectedDetail(detail)
+      setSelectedQuestionIds(new Set())
+    } catch (err: unknown) {
+      if (activeSelectionRef.current !== testId) return
+      setQuestionsError(err instanceof Error ? err.message : "Failed to load questions from this test.")
+    } finally {
+      if (activeSelectionRef.current === testId) {
+        setIsLoadingQuestions(false)
+      }
+    }
+  }
+
+  function handleBackToTests() {
+    activeSelectionRef.current = null
+    setSelectedTestId(null)
+    setSelectedDetail(null)
+    setQuestionsError(null)
+    setIsLoadingQuestions(false)
+    setSelectedQuestionIds(new Set())
+    if (targetSectionId === PRESERVE_SECTIONS_VALUE) {
+      setTargetSectionId(defaultSectionId || sections[0]?.id || "")
+    }
+  }
+
+  function handleClose() {
+    activeSelectionRef.current = null
+    setSelectedTestId(null)
+    setSelectedDetail(null)
+    setQuestionsError(null)
+    setIsLoadingQuestions(false)
+    setQuestionSearch("")
+    setTestSearch("")
+    setSourceSectionFilter("all")
+    setHideAlreadyAdded(false)
+    setSelectedQuestionIds(new Set())
+    onOpenChange(false)
+  }
+
+  const filteredQuestions = useMemo(() => {
+    if (!selectedDetail) return []
+    const qLower = questionSearch.trim().toLowerCase()
+    return selectedDetail.questions.filter((q) => {
+      if (sourceSectionFilter !== "all" && (q.section_id ?? "__unsectioned__") !== sourceSectionFilter) {
+        return false
+      }
+      if (hideAlreadyAdded && existingQuestionTexts.has(q.question_text.trim().toLowerCase())) {
+        return false
+      }
+      if (!qLower) return true
+      return (
+        q.question_text.toLowerCase().includes(qLower) ||
+        q.tag_names.some((t) => t.toLowerCase().includes(qLower)) ||
+        (q.section_name ?? "").toLowerCase().includes(qLower)
+      )
+    })
+  }, [selectedDetail, questionSearch, sourceSectionFilter, hideAlreadyAdded, existingQuestionTexts])
+
+  const duplicateCountInSource = useMemo(() => {
+    if (!selectedDetail) return 0
+    return selectedDetail.questions.filter((q) =>
+      existingQuestionTexts.has(q.question_text.trim().toLowerCase())
+    ).length
+  }, [selectedDetail, existingQuestionTexts])
+
+  const selectedItems = useMemo(() => {
+    if (!selectedDetail) return []
+    return selectedDetail.questions.filter((q) => selectedQuestionIds.has(q.id))
+  }, [selectedDetail, selectedQuestionIds])
+
+  function toggleQuestion(id: string) {
+    setSelectedQuestionIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function selectAllVisible() {
+    setSelectedQuestionIds((prev) => {
+      const next = new Set(prev)
+      for (const q of filteredQuestions) next.add(q.id)
+      return next
+    })
+  }
+
+  function selectAllQuestions() {
+    if (!selectedDetail) return
+    setSelectedQuestionIds(new Set(selectedDetail.questions.map((q) => q.id)))
+  }
+
+  function deselectAllQuestions() {
+    setSelectedQuestionIds(new Set())
+  }
+
+  function handleConfirmImport() {
+    if (selectedItems.length === 0 || !selectedDetail) return
+
+    if (targetSectionId === PRESERVE_SECTIONS_VALUE && selectedDetail.sections.length > 0) {
+      const secMetaMap = new Map(selectedDetail.sections.map((s) => [s.id, s]))
+      const groupMap = new Map<
+        string,
+        {
+          name: string
+          description: string
+          time_limit_minutes: string
+          pass_percentage: string
+          questions: PastTestQuestionItem[]
+        }
+      >()
+
+      for (const item of selectedItems) {
+        const key = item.section_id ?? "__default__"
+        const meta = item.section_id ? secMetaMap.get(item.section_id) : undefined
+        const existing = groupMap.get(key)
+        if (existing) {
+          existing.questions.push(item)
+        } else {
+          groupMap.set(key, {
+            name: meta?.name ?? (sections[0]?.name || "Imported Section"),
+            description: meta?.description ?? "",
+            time_limit_minutes: meta?.time_limit_minutes ?? "30",
+            pass_percentage: meta?.pass_percentage ?? "50",
+            questions: [item],
+          })
+        }
+      }
+      onImportAsNewSections(Array.from(groupMap.values()))
+    } else {
+      const finalSecId =
+        targetSectionId && targetSectionId !== PRESERVE_SECTIONS_VALUE
+          ? targetSectionId
+          : sections[0]?.id || ""
+      onImport(selectedItems, finalSecId)
+    }
+
+    handleClose()
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={(v) => { if (!v) handleClose() }}>
+      <SheetContent
+        side="right"
+        onInteractOutside={(e) => e.preventDefault()}
+        className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl"
+      >
+        <SheetHeader className="shrink-0 border-b px-6 py-4">
+          <SheetTitle className="flex items-center gap-2">
+            <History className="size-4 text-primary" />
+            Reuse Questions from Past Tests
+          </SheetTitle>
+          <SheetDescription>
+            {selectedTestId === null
+              ? "Browse previously scheduled or saved tests to pick questions for this test."
+              : "Select individual questions or entire sections to import into this test."}
+          </SheetDescription>
+        </SheetHeader>
+
+        {selectedTestId === null ? (
+          <>
+            <div className="shrink-0 border-b px-6 py-3.5 space-y-3 bg-muted/20">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search tests by title..."
+                  value={testSearch}
+                  onChange={(e) => setTestSearch(e.target.value)}
+                  className="pl-9 h-9 text-sm bg-background"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { key: "all", label: "All Tests" },
+                    { key: "scheduled", label: "Published" },
+                    { key: "drafts", label: "Drafts" },
+                  ] as const
+                ).map((tab) => (
+                  <Button
+                    key={tab.key}
+                    type="button"
+                    size="sm"
+                    variant={testFilter === tab.key ? "default" : "outline"}
+                    className="h-7 text-xs px-2.5"
+                    onClick={() => setTestFilter(tab.key)}
+                  >
+                    {tab.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <ScrollArea
+              type="always"
+              className="flex-1 min-h-0 [&_[data-slot=scroll-area-thumb]]:bg-muted-foreground/35"
+            >
+              <div className="p-6 space-y-2.5">
+                {testsError ? (
+                  <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-xs text-destructive flex items-center gap-2">
+                    <AlertCircle className="size-4 shrink-0" />
+                    {testsError}
+                  </div>
+                ) : isLoadingTests ? (
+                  <div className="space-y-2.5">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <Skeleton key={i} className="h-18 w-full rounded-lg" />
+                    ))}
+                  </div>
+                ) : filteredTests.length === 0 ? (
+                  <div className="rounded-lg border border-dashed py-12 px-4 text-center space-y-1.5">
+                    <History className="size-7 mx-auto text-muted-foreground/40" />
+                    <p className="text-sm font-medium text-foreground">No past tests found</p>
+                    <p className="text-xs text-muted-foreground">
+                      {testSearch.trim()
+                        ? "Try a different search keyword."
+                        : "Create and schedule tests first to reuse their questions here."}
+                    </p>
+                  </div>
+                ) : (
+                  filteredTests.map((t) => {
+                    const stage = derivePastTestStage(t)
+                    const isLastScheduled = t.id === lastScheduledTestId
+                    const isEmpty = t.question_count === 0
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        disabled={isEmpty}
+                        onClick={() => handleSelectTest(t.id)}
+                        className={cn(
+                          "w-full text-left rounded-lg border p-3.5 transition-colors flex items-start justify-between gap-3",
+                          isEmpty
+                            ? "opacity-55 cursor-not-allowed bg-muted/20"
+                            : "hover:border-primary/50 hover:bg-accent/40 cursor-pointer",
+                          isLastScheduled && !isEmpty && "border-primary/40 bg-primary/5"
+                        )}
+                      >
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-foreground truncate">
+                              {t.title}
+                            </span>
+                            {isLastScheduled && (
+                              <Badge className="text-[10px] h-4 px-1.5 py-0">
+                                Last Scheduled
+                              </Badge>
+                            )}
+                            <Badge variant={stage.variant} className="text-[10px] h-4 px-1.5 py-0">
+                              {stage.label}
+                            </Badge>
+                            {t.folder_name && (
+                              <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 font-normal">
+                                {t.folder_name}
+                              </Badge>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                            {t.available_from ? (
+                              <span className="flex items-center gap-1">
+                                <CalendarClock className="size-3.5 shrink-0" />
+                                Scheduled: {formatDateTime(t.available_from)}
+                              </span>
+                            ) : (
+                              <span>Created: {formatDateTime(t.created_at)}</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 flex flex-col items-end gap-1">
+                          <Badge variant="secondary" className="text-xs font-medium">
+                            {t.question_count} Q{t.question_count !== 1 ? "s" : ""}
+                          </Badge>
+                        </div>
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            </ScrollArea>
+          </>
+        ) : (
+          <>
+            <div className="shrink-0 border-b px-6 py-3.5 space-y-3 bg-muted/20">
+              <div className="flex items-center justify-between gap-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs gap-1"
+                  onClick={handleBackToTests}
+                >
+                  <ArrowLeft className="size-3.5" />
+                  All Tests
+                </Button>
+                <span className="text-xs font-semibold text-foreground truncate flex-1 text-right">
+                  {selectedDetail?.test.title ?? "Loading test..."}
+                </span>
+              </div>
+
+              {selectedDetail && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Import Into Section</Label>
+                      <Select value={targetSectionId} onValueChange={setTargetSectionId}>
+                        <SelectTrigger className="w-full h-8 text-xs bg-background">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {sections.map((s) => (
+                            <SelectItem key={s.id} value={s.id} className="text-xs">
+                              {s.name}
+                            </SelectItem>
+                          ))}
+                          {selectedDetail.sections.length > 0 && (
+                            <SelectItem value={PRESERVE_SECTIONS_VALUE} className="text-xs font-medium text-primary">
+                              Keep original sections ({selectedDetail.sections.length})
+                            </SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {selectedDetail.sections.length > 1 ? (
+                      <div className="space-y-1">
+                        <Label className="text-xs">Filter Source Section</Label>
+                        <Select value={sourceSectionFilter} onValueChange={setSourceSectionFilter}>
+                          <SelectTrigger className="w-full h-8 text-xs bg-background">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all" className="text-xs">
+                              All source sections ({selectedDetail.questions.length})
+                            </SelectItem>
+                            {selectedDetail.sections.map((sec) => (
+                              <SelectItem key={sec.id} value={sec.id} className="text-xs">
+                                {sec.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <Label className="text-xs">Filter Questions</Label>
+                        <div className="relative">
+                          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+                          <Input
+                            placeholder="Search text or tag..."
+                            value={questionSearch}
+                            onChange={(e) => setQuestionSearch(e.target.value)}
+                            className="pl-8 h-8 text-xs bg-background"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {selectedDetail.sections.length > 1 && (
+                    <div className="relative">
+                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+                      <Input
+                        placeholder="Search questions or tags..."
+                        value={questionSearch}
+                        onChange={(e) => setQuestionSearch(e.target.value)}
+                        className="pl-8 h-8 text-xs bg-background"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground pt-0.5">
+                    <div className="flex items-center gap-3">
+                      <span>
+                        <strong className="text-foreground">{selectedItems.length}</strong> of{" "}
+                        {selectedDetail.questions.length} selected
+                      </span>
+                      {duplicateCountInSource > 0 && (
+                        <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                          <Checkbox
+                            checked={hideAlreadyAdded}
+                            onCheckedChange={(v) => setHideAlreadyAdded(Boolean(v))}
+                          />
+                          <span>Hide already in test ({duplicateCountInSource})</span>
+                        </label>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {filteredQuestions.length < selectedDetail.questions.length && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs px-2.5"
+                          onClick={selectAllVisible}
+                          disabled={filteredQuestions.length === 0}
+                        >
+                          Select Visible ({filteredQuestions.length})
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs px-2.5"
+                        onClick={selectAllQuestions}
+                        disabled={
+                          selectedDetail.questions.length === 0 ||
+                          selectedItems.length === selectedDetail.questions.length
+                        }
+                      >
+                        Select All ({selectedDetail.questions.length})
+                      </Button>
+                      {selectedItems.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-xs px-2"
+                          onClick={deselectAllQuestions}
+                        >
+                          Deselect All
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <ScrollArea
+              type="always"
+              className="flex-1 min-h-0 [&_[data-slot=scroll-area-thumb]]:bg-muted-foreground/35"
+            >
+              <div className="p-6 space-y-2.5">
+                {questionsError ? (
+                  <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-xs text-destructive flex items-center gap-2">
+                    <AlertCircle className="size-4 shrink-0" />
+                    {questionsError}
+                  </div>
+                ) : isLoadingQuestions ? (
+                  <div className="space-y-3">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <Skeleton key={i} className="h-24 w-full rounded-lg" />
+                    ))}
+                  </div>
+                ) : !selectedDetail || filteredQuestions.length === 0 ? (
+                  <div className="rounded-lg border border-dashed py-12 px-4 text-center space-y-1.5">
+                    <BookOpen className="size-7 mx-auto text-muted-foreground/40" />
+                    <p className="text-sm font-medium text-foreground">No matching questions</p>
+                    <p className="text-xs text-muted-foreground">
+                      Try clearing your search or section filter.
+                    </p>
+                  </div>
+                ) : (
+                  filteredQuestions.map((q, idx) => {
+                    const isSelected = selectedQuestionIds.has(q.id)
+                    const alreadyInTest = existingQuestionTexts.has(
+                      q.question_text.trim().toLowerCase()
+                    )
+                    return (
+                      <div
+                        key={q.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => toggleQuestion(q.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault()
+                            toggleQuestion(q.id)
+                          }
+                        }}
+                        className={cn(
+                          "w-full text-left space-y-2 rounded-lg border p-3 text-xs transition-colors outline-none cursor-pointer",
+                          "focus-visible:ring-2 focus-visible:ring-ring",
+                          isSelected
+                            ? "border-primary/45 bg-primary/5"
+                            : "opacity-65 hover:opacity-100"
+                        )}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={() => toggleQuestion(q.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-0.5 shrink-0"
+                          />
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <p className="font-medium leading-snug text-foreground">
+                              {idx + 1}. <InlineRichText>{q.question_text}</InlineRichText>
+                            </p>
+
+                            <div className="flex flex-wrap gap-1">
+                              <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0">
+                                {q.question_type === "single_correct"
+                                  ? "Single"
+                                  : q.question_type === "essay"
+                                    ? "Essay"
+                                    : "Multiple"}
+                              </Badge>
+                              <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0">
+                                {q.marks} {q.marks === 1 ? "mark" : "marks"}
+                              </Badge>
+                              {q.section_name && (
+                                <Badge variant="secondary" className="text-[10px] h-4 px-1.5 py-0 font-normal">
+                                  {q.section_name}
+                                </Badge>
+                              )}
+                              {q.tag_names.map((t) => (
+                                <Badge key={t} variant="secondary" className="text-[10px] h-4 px-1.5 py-0 font-normal">
+                                  {t}
+                                </Badge>
+                              ))}
+                              {alreadyInTest && (
+                                <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 border-amber-500/40 text-amber-600 dark:text-amber-400">
+                                  Already in test
+                                </Badge>
+                              )}
+                              {q.question_type === "essay" && (
+                                <Badge variant="secondary" className="text-[10px] h-4 px-1.5 py-0 font-normal">
+                                  {q.min_words ?? 180}–{q.max_words ?? 220} words
+                                </Badge>
+                              )}
+                              {q.question_type !== "essay" && !q.options.some((o) => o.is_correct) && (
+                                <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 border-destructive/40 text-destructive">
+                                  Missing correct option
+                                </Badge>
+                              )}
+                            </div>
+
+                            {q.options.length > 0 && (
+                              <div className="space-y-0.5 pt-1">
+                                {q.options.map((opt, oi) => (
+                                  <p
+                                    key={oi}
+                                    className={cn(
+                                      "flex items-center gap-1.5",
+                                      opt.is_correct
+                                        ? "font-medium text-emerald-600 dark:text-emerald-400"
+                                        : "text-muted-foreground"
+                                    )}
+                                  >
+                                    {opt.is_correct ? (
+                                      <CheckCircle2 className="h-3 w-3 shrink-0" />
+                                    ) : (
+                                      <Circle className="h-3 w-3 shrink-0" />
+                                    )}
+                                    <span className="truncate">
+                                      {String.fromCharCode(65 + oi)}. <InlineRichText>{opt.option_text}</InlineRichText>
+                                    </span>
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+            </ScrollArea>
+          </>
+        )}
+
+        <SheetFooter className="shrink-0 flex-row justify-between sm:justify-end gap-2 border-t px-6 py-4">
+          <Button type="button" variant="outline" onClick={handleClose}>
+            Cancel
+          </Button>
+          {selectedTestId !== null && (
+            <Button
+              type="button"
+              onClick={handleConfirmImport}
+              disabled={selectedItems.length === 0 || isLoadingQuestions}
+            >
+              Import {selectedItems.length} Question{selectedItems.length !== 1 ? "s" : ""}
+            </Button>
+          )}
+        </SheetFooter>
       </SheetContent>
     </Sheet>
   )
