@@ -222,14 +222,15 @@ export async function updateCourseAction(
       id: m.id,
       title: m.title,
       description: m.description ?? "",
-      duration: m.duration ?? "30 min",
+      duration: m.duration ?? "30",
       min_duration: m.min_duration ?? null,
       type: m.type,
       content: m.content ?? "",
     }))
   }
 
-  revalidatePath(`/courses/${courseId}`)
+  revalidatePath(`/courses/${courseId}`, "layout")
+  revalidatePath(`/courses/${courseId}/edit`)
   revalidatePath("/courses")
   return { success: true, modules: returnedModules }
 }
@@ -261,6 +262,7 @@ export async function deleteCourseAction(courseId: string) {
     throw new Error(error.message || "Failed to delete course.")
   }
 
+  revalidatePath(`/courses/${courseId}`, "layout")
   revalidatePath("/courses")
   return { success: true }
 }
@@ -293,6 +295,7 @@ export async function enrollInCourseAction(courseId: string) {
   }
 
   revalidatePath(`/courses/${courseId}`)
+  revalidatePath(`/courses/${courseId}`, "layout")
   revalidatePath("/courses")
   return { success: true }
 }
@@ -346,6 +349,7 @@ export async function toggleModuleCompletionAction(
 
   revalidatePath(`/courses/${courseId}`)
   revalidatePath(`/courses/${courseId}/module/${moduleId}`)
+  revalidatePath(`/courses/${courseId}`, "layout")
   revalidatePath("/courses")
   return { success: true }
 }

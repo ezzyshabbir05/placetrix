@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input"
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn, formatDuration } from "@/lib/utils"
 import { CourseCover } from "../components/CourseCover"
 
@@ -36,6 +37,8 @@ interface EnrolledStudent {
   user_id: string
   full_name: string | null
   email: string
+  username?: string | null
+  avatar_url?: string | null
   enrolled_at: string
   modules_completed: number
   total_modules: number
@@ -153,6 +156,7 @@ export function AdminCourseDetailClient({ course, students }: Props) {
       const q = search.toLowerCase()
       rows = rows.filter(s =>
         (s.full_name ?? "").toLowerCase().includes(q) ||
+        (s.username ?? "").toLowerCase().includes(q) ||
         s.email.toLowerCase().includes(q)
       )
     }
@@ -413,22 +417,41 @@ export function AdminCourseDetailClient({ course, students }: Props) {
                     {pageRows.map(student => {
                       const isCompleted = student.completion_pct === 100
                       const isStarted = student.completion_pct > 0
+                      const profileHref = `/users/${student.username || student.user_id}`
+                      const initials = (student.full_name ?? student.email)
+                        .trim()
+                        .split(/\s+/)
+                        .map(p => p.charAt(0))
+                        .slice(0, 2)
+                        .join("")
+                        .toUpperCase() || "?"
                       return (
                         <TableRow key={student.enrollment_id} className="hover:bg-muted/20">
                           <TableCell className="min-w-45">
-                            <div className="flex items-center gap-3">
-                              <div className="h-7 w-7 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-[10px] font-bold text-primary shrink-0">
-                                {(student.full_name ?? student.email).charAt(0).toUpperCase()}
-                              </div>
+                            <Link
+                              href={profileHref}
+                              prefetch={false}
+                              className="group/student flex items-center gap-3 min-w-0"
+                            >
+                              <Avatar className="h-8 w-8 shrink-0 border border-primary/15">
+                                <AvatarImage
+                                  src={student.avatar_url ?? undefined}
+                                  alt={student.full_name ?? student.email}
+                                  className="object-cover"
+                                />
+                                <AvatarFallback className="bg-primary/10 text-[10px] font-bold text-primary">
+                                  {initials}
+                                </AvatarFallback>
+                              </Avatar>
                               <div className="min-w-0">
-                                <p className="text-sm font-medium text-foreground truncate">
+                                <p className="text-sm font-medium text-foreground truncate group-hover/student:text-primary transition-colors">
                                   {student.full_name ?? "—"}
                                 </p>
                                 <p className="text-xs text-muted-foreground truncate">
                                   {student.email}
                                 </p>
                               </div>
-                            </div>
+                            </Link>
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground whitespace-nowrap min-w-25">
                             {formatDate(student.enrolled_at)}
@@ -552,12 +575,18 @@ export function AdminCourseDetailClient({ course, students }: Props) {
                   <p className="text-xs text-muted-foreground text-center py-6 px-4">No modules added yet.</p>
                 ) : (
                   course.modules.map((mod, i) => (
-                    <div key={mod.id} className="flex items-start gap-3 px-4 py-3 hover:bg-muted/20 transition-colors">
-                      <div className="h-5 w-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground shrink-0 mt-0.5">
+                    <Link
+                      key={mod.id}
+                      href={`/courses/${course.id}/module/${mod.id}`}
+                      className="group flex items-start gap-3 px-4 py-3 hover:bg-muted/30 transition-colors"
+                    >
+                      <div className="h-5 w-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground shrink-0 mt-0.5 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
                         {i + 1}
                       </div>
                       <div className="flex-1 min-w-0 space-y-0.5">
-                        <p className="text-xs font-medium text-foreground line-clamp-1">{mod.title}</p>
+                        <p className="text-xs font-medium text-foreground line-clamp-1 group-hover:text-primary transition-colors">
+                          {mod.title}
+                        </p>
                         <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
                           <span className="capitalize">{mod.type}</span>
                           {mod.duration && (
@@ -568,7 +597,8 @@ export function AdminCourseDetailClient({ course, students }: Props) {
                           )}
                         </div>
                       </div>
-                    </div>
+                      <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-primary shrink-0 mt-1 transition-transform group-hover:translate-x-0.5" />
+                    </Link>
                   ))
                 )}
               </div>

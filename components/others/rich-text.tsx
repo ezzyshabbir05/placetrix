@@ -309,6 +309,11 @@ function ZoomableImage({
   const [isZoomed, setIsZoomed] = useState(false)
   const [hasError, setHasError] = useState(false)
 
+  React.useEffect(() => {
+    setHasError(false)
+    setIsZoomed(false)
+  }, [src])
+
   if (!src) return null
 
   if (hasError) {
@@ -329,11 +334,13 @@ function ZoomableImage({
         role="button"
         tabIndex={0}
         onClick={(e) => {
+          e.preventDefault()
           e.stopPropagation()
           setOpen(true)
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault()
             e.stopPropagation()
             setOpen(true)
           }
@@ -364,16 +371,22 @@ function ZoomableImage({
         </span>
 
         {alt && !inline && !/^(image|img|diagram|preview|[0-9a-f]{8,}|img_[0-9a-f]+)$/i.test(alt.trim()) && (
-          <span className="mt-1 block text-left text-[11px] text-muted-foreground select-none italic max-w-xs truncate">
+          <span className="mt-1 block text-left text-[11px] text-muted-foreground select-none italic max-w-full">
             {alt}
           </span>
         )}
       </span>
 
       {/* Lightbox Dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen)
+          if (!nextOpen) setIsZoomed(false)
+        }}
+      >
         <DialogContent
-          className="z-100 max-w-[94vw] lg:max-w-6xl w-full p-2 sm:p-4 bg-background/95 backdrop-blur-xl border border-border/80 shadow-2xl rounded-2xl overflow-hidden flex flex-col max-h-[92vh]"
+          className="z-100 w-full max-w-[95vw] sm:max-w-[92vw] lg:max-w-6xl p-2 sm:p-4 bg-background/95 backdrop-blur-xl border border-border/80 shadow-2xl rounded-2xl overflow-hidden flex flex-col max-h-[92vh]"
           showCloseButton={true}
           onClick={(e) => e.stopPropagation()}
         >
@@ -382,15 +395,20 @@ function ZoomableImage({
             <DialogDescription>Full view of the image</DialogDescription>
           </div>
 
-          <div className="relative flex-1 overflow-auto flex items-center justify-center min-h-75 max-h-[78vh] p-2 bg-muted/10 rounded-xl">
+          <div className="relative flex-1 overflow-auto flex min-h-60 max-h-[78vh] p-2 sm:p-4 bg-muted/10 rounded-xl">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={getOptimizedImageUrl(src)}
               alt={alt ?? "Enlarged view"}
-              onClick={() => setIsZoomed((z) => !z)}
+              onClick={(e) => {
+                e.stopPropagation()
+                setIsZoomed((z) => !z)
+              }}
               className={cn(
-                "w-full h-full object-contain rounded-lg transition-all duration-300 select-none",
-                isZoomed ? "scale-[1.5] cursor-zoom-out" : "max-h-[75vh] cursor-zoom-in"
+                "m-auto rounded-lg transition-all duration-300 select-none",
+                isZoomed
+                  ? "w-[175%] sm:w-[150%] max-w-none h-auto cursor-zoom-out"
+                  : "w-full h-auto max-h-[74vh] object-contain cursor-zoom-in"
               )}
             />
           </div>
@@ -401,10 +419,14 @@ function ZoomableImage({
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <Button
+                type="button"
                 variant="ghost"
                 size="sm"
                 className="h-7 text-xs gap-1 px-2"
-                onClick={() => setIsZoomed((z) => !z)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setIsZoomed((z) => !z)
+                }}
               >
                 <ZoomIn className="size-3.5" />
                 {isZoomed ? "Reset Zoom" : "2x Zoom"}
@@ -419,135 +441,296 @@ function ZoomableImage({
 
 // ── Shared Markdown component map ─────────────────────────────────────────────
 
-type Components = React.ComponentProps<typeof ReactMarkdown>["components"]
+type Components = NonNullable<React.ComponentProps<typeof ReactMarkdown>["components"]>
 
-function buildComponents(inline = false, allowCopy = true): Components {
-  return {
-    h1: ({ node, ...props }) => (
-      <h1 className="font-bold text-2xl md:text-3xl tracking-tight text-foreground mt-10 mb-4 first:mt-0" {...props}>
-        {props.children}
-        <div className="mt-2.5 h-px bg-linear-to-r from-border/70 via-border/30 to-transparent" />
-      </h1>
-    ),
-    h2: ({ node, ...props }) => (
-      <h2 className="font-semibold text-xl tracking-tight text-foreground mt-8 mb-3 first:mt-0" {...props} />
-    ),
-    h3: ({ node, ...props }) => (
-      <h3 className="font-semibold text-lg text-foreground/85 mt-6 mb-2 first:mt-0" {...props} />
-    ),
-    h4: ({ node, ...props }) => (
-      <h4 className="font-semibold text-base text-foreground/80 uppercase tracking-wider mt-5 mb-1.5 first:mt-0" {...props} />
-    ),
+const SHARED_BASE_COMPONENTS: Components = {
+  h1: ({ node, ...props }) => (
+    <h1 className="font-bold text-2xl md:text-3xl tracking-tight text-foreground mt-10 mb-4 first:mt-0" {...props}>
+      {props.children}
+      <div className="mt-2.5 h-px bg-linear-to-r from-border/70 via-border/30 to-transparent" />
+    </h1>
+  ),
+  h2: ({ node, ...props }) => (
+    <h2 className="font-semibold text-xl tracking-tight text-foreground mt-8 mb-3 first:mt-0" {...props} />
+  ),
+  h3: ({ node, ...props }) => (
+    <h3 className="font-semibold text-lg text-foreground/85 mt-6 mb-2 first:mt-0" {...props} />
+  ),
+  h4: ({ node, ...props }) => (
+    <h4 className="font-semibold text-base text-foreground/80 uppercase tracking-wider mt-5 mb-1.5 first:mt-0" {...props} />
+  ),
 
-    p: ({ node, ...props }) =>
-      inline ? (
-        <span className="inline" {...props} />
-      ) : (
-        <p className="text-foreground/80 leading-[1.85] text-[15px] my-4 font-normal first:mt-0" {...props} />
-      ),
+  ul: ({ node, ...props }) => (
+    <ul className="list-none pl-0 space-y-1.5 my-5 text-foreground/80 text-[15px]" {...props} />
+  ),
+  ol: ({ node, ...props }) => (
+    <ol className="list-decimal pl-6 space-y-1.5 my-5 text-foreground/80 text-[15px] marker:text-primary/70 marker:font-semibold" {...props} />
+  ),
+  li: ({ node, ordered, ...props }: any) => (
+    <li className={cn(
+      "leading-relaxed text-foreground/85",
+      ordered ? "list-item" : "flex items-start gap-2.5 pl-0 list-none"
+    )}>
+      {!ordered && <span className="mt-[0.42em] size-1.5 rounded-full bg-primary/50 shrink-0 block" />}
+      <span className="flex-1" {...props} />
+    </li>
+  ),
 
-    ul: ({ node, ...props }) => (
-      <ul className="list-none pl-0 space-y-1.5 my-5 text-foreground/80 text-[15px]" {...props} />
-    ),
-    ol: ({ node, ...props }) => (
-      <ol className="list-decimal pl-6 space-y-1.5 my-5 text-foreground/80 text-[15px] marker:text-primary/70 marker:font-semibold" {...props} />
-    ),
-    li: ({ node, ordered, ...props }: any) => (
-      <li className={cn(
-        "leading-relaxed text-foreground/85",
-        ordered ? "list-item" : "flex items-start gap-2.5 pl-0 list-none"
-      )}>
-        {!ordered && <span className="mt-[0.42em] size-1.5 rounded-full bg-primary/50 shrink-0 block" />}
-        <span className="flex-1" {...props} />
-      </li>
-    ),
+  blockquote: ({ node, ...props }) => (
+    <blockquote
+      className="my-6 pl-5 pr-4 py-4 border-l-4 border-primary/40 bg-primary/5 rounded-r-xl relative italic text-foreground/75 leading-relaxed text-[15px]"
+      {...props}
+    />
+  ),
 
-    blockquote: ({ node, ...props }) => (
-      <blockquote
-        className="my-6 pl-5 pr-4 py-4 border-l-4 border-primary/40 bg-primary/5 rounded-r-xl relative italic text-foreground/75 leading-relaxed text-[15px]"
-        {...props}
-      />
-    ),
+  hr: ({ node, ...props }) => (
+    <hr className="my-8 border-0 h-px bg-linear-to-r from-transparent via-border/60 to-transparent" {...props} />
+  ),
 
-    hr: ({ node, ...props }) => (
-      <hr className="my-8 border-0 h-px bg-linear-to-r from-transparent via-border/60 to-transparent" {...props} />
-    ),
+  a: ({ node, href, ...props }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary hover:text-primary/85 transition-all duration-200 font-medium"
+      {...props}
+    />
+  ),
 
-    a: ({ node, href, ...props }) => (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary hover:text-primary/85 transition-all duration-200 font-medium"
-        {...props}
-      />
-    ),
+  table: ({ node, ...props }) => (
+    <div className="my-4 w-full overflow-x-auto rounded-xl border border-border/50 bg-card/40 shadow-xs">
+      <table className="w-full text-[13.5px] border-collapse min-w-max sm:min-w-0" {...props} />
+    </div>
+  ),
+  thead: ({ node, ...props }) => <thead className="bg-muted/60 border-b border-border/70" {...props} />,
+  th: ({ node, ...props }) => (
+    <th className="px-4 py-2.5 font-semibold text-foreground/90 text-left select-none" {...props} />
+  ),
+  tbody: ({ node, ...props }) => <tbody className="divide-y divide-border/30" {...props} />,
+  tr: ({ node, ...props }) => (
+    <tr className="hover:bg-muted/30 transition-colors odd:bg-transparent even:bg-muted/15" {...props} />
+  ),
+  td: ({ node, ...props }) => (
+    <td className="px-4 py-2.5 text-foreground/80 leading-relaxed align-middle" {...props} />
+  ),
 
-    img: ({ node, src, alt }: any) => (
-      <ZoomableImage src={src} alt={alt} inline={inline} />
-    ),
+  // Strip the outer <pre> — CodeBlock renders its own wrapper
+  pre: ({ node, ...props }) => <>{props.children}</>,
+}
 
-    table: ({ node, ...props }) => (
-      <div className="my-4 w-full overflow-x-auto rounded-xl border border-border/50 bg-card/40 shadow-xs">
-        <table className="w-full text-[13.5px] border-collapse min-w-max sm:min-w-0" {...props} />
-      </div>
-    ),
-    thead: ({ node, ...props }) => <thead className="bg-muted/60 border-b border-border/70" {...props} />,
-    th: ({ node, ...props }) => (
-      <th className="px-4 py-2.5 font-semibold text-foreground/90 text-left select-none" {...props} />
-    ),
-    tbody: ({ node, ...props }) => <tbody className="divide-y divide-border/30" {...props} />,
-    tr: ({ node, ...props }) => (
-      <tr className="hover:bg-muted/30 transition-colors odd:bg-transparent even:bg-muted/15" {...props} />
-    ),
-    td: ({ node, ...props }) => (
-      <td className="px-4 py-2.5 text-foreground/80 leading-relaxed align-middle" {...props} />
-    ),
-
-    // Strip the outer <pre> — CodeBlock renders its own wrapper
-    pre: ({ node, ...props }) => <>{props.children}</>,
-
-    code: ({ node, className, children, ...props }: any) => {
-      const match = /language-(\w+)/.exec(className || "")
-      const isBlock = !!match || String(children ?? "").includes("\n")
-
-      if (isBlock) {
-        const lang = match?.[1] ?? ""
-        const codeStr = String(children ?? "").replace(/\n$/, "")
-        return <CodeBlock code={codeStr} language={lang} allowCopy={allowCopy} />
-      }
-
-      return (
-        <code
-          className={cn(
-            "bg-muted/70 border border-border/40 px-1.5 py-0.5 rounded-md text-[12.5px] font-mono text-foreground/95 font-medium",
-            !allowCopy && "select-none"
-          )}
-          {...props}
-        >
-          {children}
-        </code>
-      )
-    },
+function makeParagraphRenderer(inline: boolean): Components["p"] {
+  return function MarkdownParagraph({ node, ...props }: any) {
+    return inline ? (
+      <span className="inline" {...props} />
+    ) : (
+      <p className="text-foreground/80 leading-[1.85] text-[15px] my-4 font-normal first:mt-0" {...props} />
+    )
   }
+}
+
+function makeImageRenderer(inline: boolean): Components["img"] {
+  return function MarkdownImage({ node, src, alt }: any) {
+    return <ZoomableImage src={src} alt={alt} inline={inline} />
+  }
+}
+
+function makeCodeRenderer(allowCopy: boolean): Components["code"] {
+  return function MarkdownCode({ node, className, children, ...props }: any) {
+    const match = /language-(\w+)/.exec(className || "")
+    const isBlock = !!match || String(children ?? "").includes("\n")
+
+    if (isBlock) {
+      const lang = match?.[1] ?? ""
+      const codeStr = String(children ?? "").replace(/\n$/, "")
+      return <CodeBlock code={codeStr} language={lang} allowCopy={allowCopy} />
+    }
+
+    return (
+      <code
+        className={cn(
+          "bg-muted/70 border border-border/40 px-1.5 py-0.5 rounded-md text-[12.5px] font-mono text-foreground/95 font-medium",
+          !allowCopy && "select-none"
+        )}
+        {...props}
+      >
+        {children}
+      </code>
+    )
+  }
+}
+
+const COMPONENTS_CACHE: Record<string, Components> = {
+  "false-true": {
+    ...SHARED_BASE_COMPONENTS,
+    p: makeParagraphRenderer(false),
+    img: makeImageRenderer(false),
+    code: makeCodeRenderer(true),
+  },
+  "false-false": {
+    ...SHARED_BASE_COMPONENTS,
+    p: makeParagraphRenderer(false),
+    img: makeImageRenderer(false),
+    code: makeCodeRenderer(false),
+  },
+  "true-true": {
+    ...SHARED_BASE_COMPONENTS,
+    p: makeParagraphRenderer(true),
+    img: makeImageRenderer(true),
+    code: makeCodeRenderer(true),
+  },
+  "true-false": {
+    ...SHARED_BASE_COMPONENTS,
+    p: makeParagraphRenderer(true),
+    img: makeImageRenderer(true),
+    code: makeCodeRenderer(false),
+  },
+}
+
+function getMarkdownComponents(inline: boolean, allowCopy: boolean): Components {
+  return COMPONENTS_CACHE[`${inline}-${allowCopy}`]
 }
 
 // ── Content normalizer ────────────────────────────────────────────────────────
 
+function convertLegacyTabular(rawBody: string): string {
+  const cleaned = rawBody
+    .replace(/^\s*\[[^\]]*\]\s*/g, "")
+    .replace(/\\hline/g, "")
+    .trim()
+
+  const rows = cleaned
+    .split(/\\\\/)
+    .map((r) => r.trim())
+    .filter((r) => r.length > 0)
+    .map((r) =>
+      r
+        .split(/(?<!\\)&/)
+        .map((cell) => cell.trim())
+    )
+
+  if (rows.length === 0) return rawBody
+  const colCount = Math.max(...rows.map((r) => r.length), 1)
+  const padRow = (r: string[]) =>
+    Array.from({ length: colCount }, (_, i) => (r[i] ?? "").replace(/\|/g, "\\|"))
+
+  const header = `| ${padRow(rows[0]).join(" | ")} |`
+  const sep = `| ${Array.from({ length: colCount }, () => "---").join(" | ")} |`
+  const body = rows
+    .slice(1)
+    .map((r) => `| ${padRow(r).join(" | ")} |`)
+
+  return `\n\n${[header, sep, ...body].join("\n")}\n\n`
+}
+
+function convertLegacyCallout(kind: string, title: string | undefined, body: string): string {
+  const label = title?.trim()
+    ? `**${kind.charAt(0).toUpperCase() + kind.slice(1)}: ${title.trim()}**`
+    : `**${kind.charAt(0).toUpperCase() + kind.slice(1)}**`
+  const cleanedBody = body
+    .trim()
+    .replace(/\s*\\\\\s*/g, "\n")
+  return `\n\n> ${label}\n\n${cleanedBody}\n\n---\n\n`
+}
+
+function convertLegacyFigure(body: string): string {
+  const srcMatch = body.match(/\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}/)
+  if (!srcMatch) return ""
+  const capMatch = body.match(/\\caption\{([^}]*)\}/)
+  const alt = capMatch?.[1]?.trim() || "Diagram"
+  return `\n\n![${alt}](${srcMatch[1].trim()})\n\n`
+}
+
+function convertLegacyList(body: string, ordered: boolean): string {
+  const items = body
+    .split(/\\item\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((item, idx) => `${ordered ? `${idx + 1}.` : "-"} ${item.replace(/\s*\\\\\s*/g, "  \n")}`)
+  return `\n\n${items.join("\n")}\n\n`
+}
+
 /**
- * Compatibility shim: normalizes common LaTeX text macros and AI output
- * artifacts to standard Markdown so the unified pipeline handles them cleanly.
+ * Compatibility shim: normalizes legacy LaTeX course macros (from earlier
+ * <LatexRenderer> courses) and AI output artifacts into standard Markdown + KaTeX
+ * while preserving existing code fences and math blocks untouched.
  */
 function normalizeContent(raw: string): string {
   if (!raw) return ""
-  return raw
-    .replace(/\\n/g, "\n")
-    .replace(/\\textbf\{([^}]+)\}/g, "**$1**")
-    .replace(/\\textit\{([^}]+)\}/g, "*$1*")
-    .replace(/\\emph\{([^}]+)\}/g, "*$1*")
-    .replace(/\\texttt\{([^}]+)\}/g, "`$1`")
-    .replace(/\\underline\{([^}]+)\}/g, "$1")
+
+  // Preserve existing fenced code blocks and $$...$$ / $...$ math expressions
+  const preserved: string[] = []
+  const stash = (segment: string) => {
+    const token = `@@PRESERVED_${preserved.length}@@`
+    preserved.push(segment)
+    return token
+  }
+
+  let text = raw
+    // First convert LaTeX code environments into clean Markdown code fences before stashing
+    .replace(
+      /\\begin\{lstlisting\}(?:\[(?:[^\]]*language=([^,\]]+)[^\]]*|[^\]]*)\])?([\s\S]*?)\\end\{lstlisting\}/gi,
+      (_, lang, code) => `\n\`\`\`${(lang || "").trim().toLowerCase()}\n${code.replace(/^\n+|\n+$/g, "")}\n\`\`\`\n`
+    )
+    .replace(
+      /\\begin\{verbatim\}([\s\S]*?)\\end\{verbatim\}/gi,
+      (_, code) => `\n\`\`\`\n${code.replace(/^\n+|\n+$/g, "")}\n\`\`\`\n`
+    )
+    .replace(/\\begin\{equation\*?\}([\s\S]*?)\\end\{equation\*?\}/gi, (_, eq) => `\n$$\n${eq.trim()}\n$$\n`)
+    .replace(/\\begin\{(align\*?|gather\*?)\}([\s\S]*?)\\end\{\1\}/gi, (_, env, eq) => `\n$$\n\\begin{${env}}${eq}\\end{${env}}\n$$\n`)
+
+  // Protect code fences, block math, and inline math from text-macro rewrites
+  text = text
+    .replace(/```[\s\S]*?```/g, stash)
+    .replace(/\$\$[\s\S]*?\$\$/g, stash)
+    .replace(/\\\[[\s\S]*?\\\]/g, stash)
+    .replace(/\\\([\s\S]*?\\\)/g, stash)
+    .replace(/(?<!\\)\$(?:\\.|[^$\n\\])+\$/g, stash)
+
+  text = text
+    // Only unescape literal "\n" when not starting a real LaTeX command
+    .replace(/\\n(?!(?:eq|ewline|oindent|ewpage|ormalsize|abla|otin)\b)/g, "\n")
+    .replace(/\\label\{[^}]*\}/g, "")
+    .replace(/\\section\*?\{([^}]+)\}/g, "\n# $1\n")
+    .replace(/\\subsection\*?\{([^}]+)\}/g, "\n## $1\n")
+    .replace(/\\subsubsection\*?\{([^}]+)\}/g, "\n### $1\n")
+    .replace(/\\paragraph\*?\{([^}]+)\}/g, "\n#### $1\n")
+    .replace(/\\begin\{figure\}(?:\[[^\]]*\])?([\s\S]*?)\\end\{figure\}/gi, (_, body) => convertLegacyFigure(body))
+    .replace(/\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}/g, (_, url) => `\n\n![Attachment](${url.trim()})\n\n`)
+    .replace(/\\begin\{table\}(?:\[[^\]]*\])?([\s\S]*?)\\end\{table\}/gi, (_, body) =>
+      body.replace(/\\centering/g, "").replace(/\\caption\{([^}]*)\}/g, "\n*$1*\n")
+    )
+    .replace(/\\begin\{tabular\}(?:\{(?:[^{}]|\{[^{}]*\})*\})?([\s\S]*?)\\end\{tabular\}/gi, (_, body) => convertLegacyTabular(body))
+    .replace(/\\begin\{itemize\}([\s\S]*?)\\end\{itemize\}/gi, (_, body) => convertLegacyList(body, false))
+    .replace(/\\begin\{enumerate\}([\s\S]*?)\\end\{enumerate\}/gi, (_, body) => convertLegacyList(body, true))
+  for (let pass = 0; pass < 3; pass++) {
+    const nextText = text.replace(
+      /\\begin\{(definition|note|example|theorem|remark|warning)\}(?:\[([^\]]*)\])?((?:(?!\\begin\{(?:definition|note|example|theorem|remark|warning)\})[\s\S])*?)\\end\{\1\}/gi,
+      (_, kind, title, body) => convertLegacyCallout(kind, title, body)
+    )
+    if (nextText === text) break
+    text = nextText
+  }
+
+  text = text
+    .replace(/\\textbf\{([^}]*)\}/g, "**$1**")
+    .replace(/\\textit\{([^}]*)\}/g, "*$1*")
+    .replace(/\\emph\{([^}]*)\}/g, "*$1*")
+    .replace(/\\texttt\{([^}]*)\}/g, "`$1`")
+    .replace(/\\underline\{([^}]*)\}/g, "$1")
+    // Second pass handles simple nested wrappers like \textbf{\texttt{x}}
+    .replace(/\\textbf\{([^}]*)\}/g, "**$1**")
+    .replace(/\\textit\{([^}]*)\}/g, "*$1*")
+    .replace(/\\texttt\{([^}]*)\}/g, "`$1`")
+    .replace(/\\url\{([^}]+)\}/g, "[$1]($1)")
+    .replace(/\\footnote\{([^}]+)\}/g, " ($1)")
+    .replace(/\\checkmark\b/g, "✓")
+    .replace(/\\&/g, "&")
+    .replace(/\\textless\b/g, "<")
+    .replace(/\\textgreater\b/g, ">")
+    .replace(/\\textbackslash\b/g, "\\\\")
     .replace(/\${3,}([^$]+?)\${3,}/g, "$$$$$$1$$$$$$")
+
+  return text.replace(/@@PRESERVED_(\d+)@@/g, (_, idx) => preserved[Number(idx)] ?? "")
 }
 
 // ── <RichText> ────────────────────────────────────────────────────────────────
@@ -591,7 +774,17 @@ function allowBlobAndHttpUrls(url: string): string {
   return url
 }
 
-export function RichText({ content = "", className, allowCopy = true }: RichTextProps) {
+const REMARK_PLUGINS = [remarkGfm, remarkMath]
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const REHYPE_BLOCK_PLUGINS: any = [[rehypeKatex, KATEX_BLOCK_OPTIONS]]
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const REHYPE_INLINE_PLUGINS: any = [[rehypeKatex, KATEX_INLINE_OPTIONS]]
+
+export const RichText = React.memo(function RichText({
+  content = "",
+  className,
+  allowCopy = true,
+}: RichTextProps) {
   const normalized = useMemo(() => normalizeContent(content), [content])
 
   if (!normalized.trim()) {
@@ -603,15 +796,15 @@ export function RichText({ content = "", className, allowCopy = true }: RichText
       <style dangerouslySetInnerHTML={{ __html: PRISM_CSS }} />
       <ReactMarkdown
         urlTransform={allowBlobAndHttpUrls}
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[[rehypeKatex, KATEX_BLOCK_OPTIONS]]}
-        components={buildComponents(false, allowCopy)}
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_BLOCK_PLUGINS}
+        components={getMarkdownComponents(false, allowCopy)}
       >
         {normalized}
       </ReactMarkdown>
     </div>
   )
-}
+})
 
 // ── <InlineRichText> ──────────────────────────────────────────────────────────
 
@@ -630,7 +823,11 @@ export interface InlineRichTextProps {
  *
  * Drop-in replacement for <MathText>.
  */
-export function InlineRichText({ children, className, allowCopy = false }: InlineRichTextProps) {
+export const InlineRichText = React.memo(function InlineRichText({
+  children,
+  className,
+  allowCopy = false,
+}: InlineRichTextProps) {
   const normalized = useMemo(() => normalizeContent(children ?? ""), [children])
 
   return (
@@ -638,13 +835,13 @@ export function InlineRichText({ children, className, allowCopy = false }: Inlin
       <style dangerouslySetInnerHTML={{ __html: PRISM_CSS }} />
       <ReactMarkdown
         urlTransform={allowBlobAndHttpUrls}
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[[rehypeKatex, KATEX_INLINE_OPTIONS]]}
-        components={buildComponents(true, allowCopy)}
+        remarkPlugins={REMARK_PLUGINS}
+        rehypePlugins={REHYPE_INLINE_PLUGINS}
+        components={getMarkdownComponents(true, allowCopy)}
       >
         {normalized}
       </ReactMarkdown>
     </span>
   )
-}
+})
 

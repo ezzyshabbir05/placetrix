@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyContent, EmptyMedia } from "@/components/ui/empty"
-import { cn } from "@/lib/utils"
+import { cn, formatDuration } from "@/lib/utils"
 import { toast } from "sonner"
 import { deleteCourseAction } from "./actions"
 import { CourseCover } from "./components/CourseCover"
@@ -372,7 +372,7 @@ export function AdminCoursesListClient({ courses: initialCourses }: Props) {
                         </div>
 
                         {/* Edit / Delete actions overlay */}
-                        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
+                        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200" onClick={(e) => e.stopPropagation()}>
                           <Button
                             asChild
                             variant="secondary"
@@ -442,6 +442,22 @@ export function AdminCoursesListClient({ courses: initialCourses }: Props) {
                             >
                               {course.is_published ? "Published" : "Draft"}
                             </Badge>
+                          </div>
+
+                          {/* Course stats row */}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-[11px] text-muted-foreground border-t border-border/40">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3 w-3" />
+                              {formatDuration(course.duration) || "0m"}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <BookOpen className="h-3 w-3" />
+                              {course.modules_count} {course.modules_count === 1 ? "mod" : "mods"}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Users className="h-3 w-3" />
+                              {course.enrollments_count}
+                            </span>
                           </div>
                         </CardHeader>
                       </div>

@@ -141,6 +141,9 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
       toast.error("Please upload an image file.")
       return
     }
+    if (coverPreviewUrl) {
+      URL.revokeObjectURL(coverPreviewUrl)
+    }
     setCoverImageFile(file)
     setCoverPreviewUrl(URL.createObjectURL(file))
     toast.success("Cover image selected successfully!")
@@ -165,26 +168,26 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
         [localUrl]: { file, filePath }
       }))
 
-      const latexFigure = `\n\n\\begin{figure}[h]\n  \\centering\n  \\includegraphics{${localUrl}}\n  \\caption{Attachment}\n\\end{figure}\n`
+      const markdownImage = `\n\n![Attachment](${localUrl})\n`
 
       const currentContent = modules[index].content ?? ""
 
       const textarea = document.getElementById(`module-content-${index}`) as HTMLTextAreaElement | null
-      let newContent = currentContent + latexFigure
+      let newContent = currentContent + markdownImage
 
       if (textarea) {
         const start = textarea.selectionStart
         const end = textarea.selectionEnd
         const before = currentContent.substring(0, start)
         const after = currentContent.substring(end)
-        newContent = before + latexFigure + after
+        newContent = before + markdownImage + after
 
         // Cache vertical and horizontal scroll positions
         const savedScrollTop = textarea.scrollTop
         const savedScrollLeft = textarea.scrollLeft
 
         // Restore focus, cursor, and scroll offsets after React state updates content
-        const newCursorPos = start + latexFigure.length
+        const newCursorPos = start + markdownImage.length
         setTimeout(() => {
           textarea.focus({ preventScroll: true })
           textarea.setSelectionRange(newCursorPos, newCursorPos)
@@ -334,10 +337,11 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
           finalCoverPath = filePath
 
           // Delete old cover image if it existed
-          if (initialCourse?.cover_image_path) {
+          const previousCoverPath = coverImagePath ?? initialCourse?.cover_image_path
+          if (previousCoverPath && previousCoverPath !== filePath) {
             await supabase.storage
               .from("course-covers")
-              .remove([initialCourse.cover_image_path])
+              .remove([previousCoverPath])
           }
         } else if (!coverImagePath && initialCourse?.cover_image_path) {
           // Cover was removed
@@ -347,7 +351,8 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
         }
 
         // 2. Upload pending module attachments that are actually referenced
-        const updatedModules = [...modules]
+        const updatedModules = modules.map((mod) => ({ ...mod }))
+        const uploadedLocalUrls = new Set<string>()
         for (let idx = 0; idx < updatedModules.length; idx++) {
           let content = updatedModules[idx].content ?? ""
 
@@ -366,6 +371,7 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
 
             const finalUrl = buildStorageUrl("course-attachments", filePath) || ""
             content = content.replaceAll(localUrl, finalUrl)
+            uploadedLocalUrls.add(localUrl)
           }
 
           updatedModules[idx].content = content
@@ -395,6 +401,25 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
           is_published: isPublished,
         }
 
+        const resetStagedAssets = () => {
+          setCoverImagePath(finalCoverPath ?? null)
+          setCoverImageFile(null)
+          if (coverPreviewUrl) {
+            URL.revokeObjectURL(coverPreviewUrl)
+          }
+          setCoverPreviewUrl(null)
+          if (uploadedLocalUrls.size > 0) {
+            setPendingUploads((prev) => {
+              const next = { ...prev }
+              for (const localUrl of uploadedLocalUrls) {
+                URL.revokeObjectURL(localUrl)
+                delete next[localUrl]
+              }
+              return next
+            })
+          }
+        }
+
         if (initialCourse?.id) {
           const result = await updateCourseAction(initialCourse.id, courseData, updatedModules)
           if (!result.success) {
@@ -403,12 +428,15 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
             toast.error(msg)
             return
           }
+          resetStagedAssets()
           toast.success("Course updated successfully!")
           if (shouldExit) {
             router.push("/courses")
           } else {
             if (result.modules) {
               setModules(result.modules)
+            } else {
+              setModules(updatedModules)
             }
             router.refresh()
           }
@@ -420,6 +448,7 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
             toast.error(msg)
             return
           }
+          resetStagedAssets()
           toast.success("Course created successfully!")
           if (shouldExit) {
             router.push("/courses")
@@ -810,7 +839,7 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
                               <div className="flex items-center justify-between">
                                 <Label htmlFor={`module-content-${index}`}>
                                   Reading Material <span className="text-destructive">*</span>
-                                  <span className="ml-1.5 text-xs font-normal text-muted-foreground">(LaTeX / Text)</span>
+                                  <span className="ml-1.5 text-xs font-normal text-muted-foreground">(Markdown & KaTeX)</span>
                                 </Label>
                                 <div className="flex items-center gap-1.5">
                                   <input
@@ -853,14 +882,14 @@ export function CreateCourseClient({ initialCourse, initialModules = EMPTY_MODUL
                                 </div>
                               </div>
                               {isPreviewActive ? (
-                                <div className="max-h-75 overflow-y-auto rounded-lg border border-border/40 bg-background/50 p-4 leading-relaxed">
+                                <div className="min-h-52 max-h-[65vh] overflow-y-auto rounded-lg border border-border/40 bg-background/50 p-4 leading-relaxed">
                                   <RichText content={mod.content ?? ""} />
                                 </div>
                               ) : (
                                 <Textarea
                                   id={`module-content-${index}`}
                                   value={mod.content ?? ""}
-                                  placeholder={`\\section{Introduction to Big-O}\n\nUse standard LaTeX math and formatting:\n- \\subsection{Complexity}\n- \\textbf{Bold text} and \\textit{italic text}\n- \\begin{itemize}\n  \\item First item\n\\end{itemize}\n\nBlock math:\n\\begin{equation}\nE = mc^2\n\\end{equation}\n\nInline math: $x \\ge y$.`}
+                                  placeholder={`# Introduction to Computer Networking\n\nUse Markdown formatting, tables, fenced code blocks, and KaTeX math:\n- **Bold text** and *italic text*\n- Diagram: ![Diagram Caption](https://...)\n\nBlock math:\n$$\nR = \\frac{L}{d_{\\text{trans}}}\n$$\n\nInline math: $2^h - 2$ usable hosts.`}
                                   onChange={(e) => updateModuleField(index, "content", e.target.value)}
                                   className="min-h-35 resize-y font-mono text-sm"
                                 />

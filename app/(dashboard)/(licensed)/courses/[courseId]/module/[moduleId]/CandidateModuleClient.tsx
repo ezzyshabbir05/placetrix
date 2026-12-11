@@ -129,6 +129,10 @@ export function CandidateModuleClient({ course, module, isAdmin = false }: Props
   // Current module index for display
   const currentIndex = currentCourse.modules.findIndex(m => m.id === currentModule.id)
 
+  const prevModule = useMemo(() => {
+    return currentIndex > 0 ? currentCourse.modules[currentIndex - 1] ?? null : null
+  }, [currentCourse, currentIndex])
+
   const nextModule = useMemo(() => {
     return currentCourse.modules[currentIndex + 1] ?? null
   }, [currentCourse, currentIndex])
@@ -197,13 +201,26 @@ export function CandidateModuleClient({ course, module, isAdmin = false }: Props
 
       {/* Module Title Section */}
       <div className="flex flex-col gap-2 border-b pb-5 border-border/60">
-        <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-muted-foreground">
           <span
             onClick={() => router.push(`/courses/${currentCourse.id}`)}
             className="hover:text-foreground cursor-pointer font-medium transition-colors"
           >
             {currentCourse.title}
           </span>
+          <div className="flex items-center gap-2">
+            {currentIndex >= 0 && (
+              <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground/80">
+                Module {currentIndex + 1} of {currentCourse.modules.length}
+              </span>
+            )}
+            {isCompleted && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                <Check className="h-3 w-3" />
+                Completed
+              </span>
+            )}
+          </div>
         </div>
         <h1 className="text-2xl font-bold font-cirka tracking-tight text-foreground">
           {currentModule.title}
@@ -222,15 +239,30 @@ export function CandidateModuleClient({ course, module, isAdmin = false }: Props
       </div>
 
       {/* Reading Material Container */}
-      <div className="space-y-4 ">
+      <div className="space-y-6">
         <RichText content={currentModule.content} />
 
 
-        {/* Next Module / Finish Course Button */}
-        <div className="flex items-center">
+        {/* Previous / Next Module / Finish Course Navigation */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-border/50">
+          <div>
+            {prevModule && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => router.push(`/courses/${currentCourse.id}/module/${prevModule.id}`)}
+                className="group gap-2 h-10 px-5 rounded-full font-semibold text-xs border-border/80 text-muted-foreground hover:text-foreground transition-all duration-200"
+                disabled={isPending}
+              >
+                <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+                <span>Previous Module</span>
+              </Button>
+            )}
+          </div>
+
           <Button
             onClick={handleNextClick}
-            className="group w-full md:w-auto gap-2 h-10 px-6 rounded-full font-semibold text-xs shadow-md shadow-primary/15 hover:shadow-lg hover:shadow-primary/25 transition-all duration-200"
+            className="group w-full sm:w-auto gap-2 h-10 px-6 rounded-full font-semibold text-xs shadow-md shadow-primary/15 hover:shadow-lg hover:shadow-primary/25 transition-all duration-200"
             disabled={isPending || isLocked}
           >
             {isPending ? (

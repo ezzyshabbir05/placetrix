@@ -78,7 +78,7 @@ export default async function CourseDetailPage({ params }: PageProps) {
     // Fetch all enrollments joined with profile data
     const { data: enrollments } = await (supabase as any)
       .from("course_enrollments")
-      .select("id, user_id, enrolled_at, profiles(full_name, email)")
+      .select("id, user_id, enrolled_at, profiles(full_name, email, username, avatar_path)")
       .eq("course_id", courseId)
       .order("enrolled_at", { ascending: false })
 
@@ -110,6 +110,8 @@ export default async function CourseDetailPage({ params }: PageProps) {
       const userId = enr.user_id
       const displayName = enr.profiles?.full_name ?? null
       const email = enr.profiles?.email ?? "unknown@email.com"
+      const username = enr.profiles?.username ?? null
+      const avatarUrl = buildStorageUrl("avatars", enr.profiles?.avatar_path)
 
       const modulesCompleted = progressMap[userId] || 0
       const completionPct = totalModules > 0 ? Math.round((modulesCompleted / totalModules) * 100) : 0
@@ -119,6 +121,8 @@ export default async function CourseDetailPage({ params }: PageProps) {
         user_id: userId,
         full_name: displayName,
         email,
+        username,
+        avatar_url: avatarUrl,
         enrolled_at: enr.enrolled_at,
         modules_completed: modulesCompleted,
         total_modules: totalModules,
