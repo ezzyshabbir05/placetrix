@@ -135,7 +135,7 @@ export default async function ProblemPage({
   }
 
   // Fallback to global list if not in a track or company sequence
-  if (!prevProblemId && !nextProblemId && !trackParam && !companyParam) {
+  if (!prevProblemId && !nextProblemId && !trackContext && !companyContext) {
     const currentIndex = allProblems.findIndex((p: any) => p.id === id)
     if (currentIndex > 0) {
       prevProblemId = (allProblems[currentIndex - 1] as any).id

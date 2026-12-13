@@ -30,40 +30,55 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 
-export interface TrackProblemItem {
+export interface CuratedProblemItem {
   id: string;
   number: number | null;
   title: string;
   difficulty: "Easy" | "Medium" | "Hard" | string;
-  stepIndex: number;
   status: "solved" | "attempted" | "unsolved";
-  topCompanyName: string | null;
   primaryTopic: string | null;
-  companyNames: string[];
   topicTags: string[];
+  stepIndex?: number;
+  topCompanyName?: string | null;
+  companyNames?: string[];
+  frequency?: number;
 }
 
-interface TrackProblemListClientProps {
-  trackId: string;
-  problems: TrackProblemItem[];
+interface CuratedProblemListClientProps {
+  mode: "track" | "company";
+  contextId: string;
+  problems: CuratedProblemItem[];
 }
 
 type DifficultyFilter = "All" | "Easy" | "Medium" | "Hard";
 type StatusFilter = "all" | "unsolved" | "attempted" | "solved";
+type CompanySortOption =
+  | "frequency-desc"
+  | "difficulty-asc"
+  | "difficulty-desc"
+  | "number-asc";
+
+const DIFFICULTY_RANK: Record<string, number> = {
+  Easy: 0,
+  Medium: 1,
+  Hard: 2,
+};
 
 /**
- * Interactive client filter toolbar and curriculum list for a Placement Prep Track.
- * Supports instant filtering by search query, difficulty, solve status, topic, and company.
+ * Interactive filterable and searchable problem list shared across
+ * Placement Preparation Tracks and Company Interview Sets.
  */
-export function TrackProblemListClient({
-  trackId,
+export function CuratedProblemListClient({
+  mode,
+  contextId,
   problems,
-}: TrackProblemListClientProps) {
+}: CuratedProblemListClientProps) {
   const [search, setSearch] = useState("");
   const [difficulty, setDifficulty] = useState<DifficultyFilter>("All");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [topic, setTopic] = useState<string>("All");
   const [company, setCompany] = useState<string>("All");
+  const [sortBy, setSortBy] = useState<CompanySortOption>("frequency-desc");
 
   const difficultyCounts = useMemo(() => {
     const counts = { Easy: 0, Medium: 0, Hard: 0 };
@@ -88,11 +103,15 @@ export function TrackProblemListClient({
     const companyMap = new Map<string, number>();
 
     for (const p of problems) {
-      for (const t of p.topicTags) {
-        topicMap.set(t, (topicMap.get(t) || 0) + 1);
+      for (const rawT of p.topicTags) {
+        const t = rawT.trim();
+        if (t) topicMap.set(t, (topicMap.get(t) || 0) + 1);
       }
-      for (const c of p.companyNames) {
-        companyMap.set(c, (companyMap.get(c) || 0) + 1);
+      if (mode === "track" && p.companyNames) {
+        for (const rawC of p.companyNames) {
+          const c = rawC.trim();
+          if (c) companyMap.set(c, (companyMap.get(c) || 0) + 1);
+        }
       }
     }
 
@@ -105,16 +124,18 @@ export function TrackProblemListClient({
       .map(([name, count]) => ({ name, count }));
 
     return { topicOptions: sortedTopics, companyOptions: sortedCompanies };
-  }, [problems]);
+  }, [problems, mode]);
 
   const filteredProblems = useMemo(() => {
-    const cleanQuery = search.trim().toLowerCase().replace(/^#\s*/, "");
+    const cleanQuery = search.trim().toLowerCase().replace(/^#\s*/, "").replace(/\.$/, "");
 
-    return problems.filter((p) => {
+    const matched = problems.filter((p) => {
       if (difficulty !== "All" && p.difficulty !== difficulty) return false;
       if (status !== "all" && p.status !== status) return false;
       if (topic !== "All" && !p.topicTags.includes(topic)) return false;
-      if (company !== "All" && !p.companyNames.includes(company)) return false;
+      if (mode === "track" && company !== "All" && !(p.companyNames || []).includes(company)) {
+        return false;
+      }
 
       if (cleanQuery) {
         const matchesTitle = p.title.toLowerCase().includes(cleanQuery);
@@ -125,14 +146,39 @@ export function TrackProblemListClient({
 
       return true;
     });
-  }, [problems, search, difficulty, status, topic, company]);
+
+    if (mode !== "company" || sortBy === "frequency-desc") {
+      return matched;
+    }
+
+    return [...matched].sort((a, b) => {
+      if (sortBy === "difficulty-asc") {
+        return (
+          (DIFFICULTY_RANK[a.difficulty] ?? 9) - (DIFFICULTY_RANK[b.difficulty] ?? 9) ||
+          (b.frequency || 0) - (a.frequency || 0) ||
+          (a.number || 0) - (b.number || 0)
+        );
+      }
+      if (sortBy === "difficulty-desc") {
+        return (
+          (DIFFICULTY_RANK[b.difficulty] ?? -1) - (DIFFICULTY_RANK[a.difficulty] ?? -1) ||
+          (b.frequency || 0) - (a.frequency || 0) ||
+          (a.number || 0) - (b.number || 0)
+        );
+      }
+      return (a.number || 0) - (b.number || 0);
+    });
+  }, [problems, search, difficulty, status, topic, company, mode, sortBy]);
 
   const hasActiveFilters =
     search.trim().length > 0 ||
     difficulty !== "All" ||
     status !== "all" ||
     topic !== "All" ||
-    company !== "All";
+    (mode === "track" && company !== "All");
+
+  const hasResettableState =
+    hasActiveFilters || (mode === "company" && sortBy !== "frequency-desc");
 
   const clearFilters = () => {
     setSearch("");
@@ -140,7 +186,11 @@ export function TrackProblemListClient({
     setStatus("all");
     setTopic("All");
     setCompany("All");
+    setSortBy("frequency-desc");
   };
+
+  const queryKey = mode === "track" ? "track" : "company";
+  const noun = mode === "track" ? "Problems in sequence" : "Problems";
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -153,8 +203,12 @@ export function TrackProblemListClient({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter by title, #number, or topic..."
-              aria-label="Filter track problems"
+              placeholder={
+                mode === "track"
+                  ? "Filter by title, #number, or topic..."
+                  : "Search company problems by title, #number, or topic..."
+              }
+              aria-label="Filter curated problems"
               className="h-9 pl-8.5 pr-8 text-xs sm:text-sm bg-background"
             />
             {search && (
@@ -169,7 +223,7 @@ export function TrackProblemListClient({
             )}
           </div>
 
-          {/* Dropdown Filters: Status, Topic, Company */}
+          {/* Dropdown Filters: Status, Topic, Company/Sort */}
           <div className="flex flex-wrap items-center gap-2">
             <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
               <SelectTrigger className="h-9 w-[140px] text-xs bg-background" aria-label="Filter by status">
@@ -199,7 +253,7 @@ export function TrackProblemListClient({
               </Select>
             )}
 
-            {companyOptions.length > 0 && (
+            {mode === "track" && companyOptions.length > 0 && (
               <Select value={company} onValueChange={setCompany}>
                 <SelectTrigger className="h-9 w-[155px] text-xs bg-background" aria-label="Filter by company">
                   <SelectValue placeholder="All Companies" />
@@ -211,6 +265,20 @@ export function TrackProblemListClient({
                       {opt.name} ({opt.count})
                     </SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+            )}
+
+            {mode === "company" && (
+              <Select value={sortBy} onValueChange={(v) => setSortBy(v as CompanySortOption)}>
+                <SelectTrigger className="h-9 w-[155px] text-xs bg-background" aria-label="Sort problems">
+                  <SelectValue placeholder="Sort by" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="frequency-desc">Most Asked First</SelectItem>
+                  <SelectItem value="difficulty-asc">Easy to Hard</SelectItem>
+                  <SelectItem value="difficulty-desc">Hard to Easy</SelectItem>
+                  <SelectItem value="number-asc">Problem # Asc</SelectItem>
                 </SelectContent>
               </Select>
             )}
@@ -267,7 +335,7 @@ export function TrackProblemListClient({
           </div>
 
           <div className="flex items-center gap-2.5 ml-auto">
-            {hasActiveFilters && (
+            {hasResettableState && (
               <Button
                 type="button"
                 variant="ghost"
@@ -282,13 +350,13 @@ export function TrackProblemListClient({
             <span className="text-xs text-muted-foreground font-mono">
               {hasActiveFilters
                 ? `${filteredProblems.length} of ${problems.length} matching`
-                : `${problems.length} Problems in sequence`}
+                : `${problems.length} ${noun}`}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Curriculum List or Filtered Empty State */}
+      {/* Problem Rows or Empty State */}
       {filteredProblems.length === 0 ? (
         <Empty className="border border-dashed border-border/70 py-12 rounded-xl">
           <EmptyHeader>
@@ -297,7 +365,7 @@ export function TrackProblemListClient({
             </EmptyMedia>
             <EmptyTitle>No problems match your filters</EmptyTitle>
             <EmptyDescription>
-              Try adjusting your difficulty, status, topic, or search query inside this track.
+              Try adjusting your difficulty, status, topic, or search query inside this list.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -315,17 +383,19 @@ export function TrackProblemListClient({
             return (
               <Link
                 key={problem.id}
-                href={`/logiclab/problems/${problem.id}?track=${trackId}`}
+                href={`/logiclab/problems/${problem.id}?${queryKey}=${contextId}`}
                 className="group flex items-center justify-between gap-3 px-4 py-3 rounded-lg border border-border/60 bg-card hover:border-foreground/30 hover:bg-muted/30 transition-all select-none"
               >
-                {/* Left: Step Index, Status & Title */}
+                {/* Left: Optional Step Index, Status & Title */}
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <span
-                    className="text-xs font-mono text-muted-foreground/60 w-5 text-center shrink-0"
-                    title={`Track Step ${problem.stepIndex}`}
-                  >
-                    {problem.stepIndex}
-                  </span>
+                  {mode === "track" && problem.stepIndex != null && (
+                    <span
+                      className="text-xs font-mono text-muted-foreground/60 w-5 text-center shrink-0"
+                      title={`Track Step ${problem.stepIndex}`}
+                    >
+                      {problem.stepIndex}
+                    </span>
+                  )}
 
                   <div className="shrink-0 flex items-center justify-center w-5">
                     {isSolved ? (
@@ -349,8 +419,14 @@ export function TrackProblemListClient({
                   </div>
                 </div>
 
-                {/* Right: Difficulty, Tag & Action */}
+                {/* Right: Frequency / Context Pill, Difficulty & Action */}
                 <div className="flex items-center gap-3 shrink-0">
+                  {mode === "company" && (problem.frequency || 0) > 0 && (
+                    <span className="hidden sm:inline-block text-[10px] font-mono text-muted-foreground bg-muted/40 border border-border/50 px-2 py-0.5 rounded">
+                      ~{problem.frequency}x asked
+                    </span>
+                  )}
+
                   <span
                     className={
                       problem.difficulty === "Easy"
@@ -363,15 +439,23 @@ export function TrackProblemListClient({
                     {problem.difficulty}
                   </span>
 
-                  {problem.topCompanyName ? (
-                    <span className="hidden sm:inline-block text-[10px] font-mono text-muted-foreground bg-muted/40 border border-border/50 px-2 py-0.5 rounded">
-                      {problem.topCompanyName}
-                    </span>
-                  ) : problem.primaryTopic ? (
-                    <span className="hidden sm:inline-block text-[10px] font-mono text-muted-foreground/75 px-1.5 py-0.5">
-                      {problem.primaryTopic}
-                    </span>
-                  ) : null}
+                  {mode === "track" ? (
+                    problem.topCompanyName ? (
+                      <span className="hidden sm:inline-block text-[10px] font-mono text-muted-foreground bg-muted/40 border border-border/50 px-2 py-0.5 rounded">
+                        {problem.topCompanyName}
+                      </span>
+                    ) : problem.primaryTopic ? (
+                      <span className="hidden sm:inline-block text-[10px] font-mono text-muted-foreground/75 px-1.5 py-0.5">
+                        {problem.primaryTopic}
+                      </span>
+                    ) : null
+                  ) : (
+                    problem.primaryTopic && (
+                      <span className="hidden md:inline-block text-[10px] font-mono text-muted-foreground/75 px-1.5 py-0.5">
+                        {problem.primaryTopic}
+                      </span>
+                    )
+                  )}
 
                   <div className="flex items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground pl-1">
                     <span className="hidden md:inline text-[11px] font-medium">

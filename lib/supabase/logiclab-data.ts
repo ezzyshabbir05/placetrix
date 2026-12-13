@@ -70,6 +70,9 @@ export async function fetchProblemsDirectClient({
   sortBy?: string
 }): Promise<{ problems: Problem[]; hasMore: boolean; totalCount: number }> {
   const supabase = createClient() as any
+  if (Array.isArray(trackNumbers) && trackNumbers.length === 0) {
+    return { problems: [], hasMore: false, totalCount: 0 }
+  }
   const hasCompanyFilter = Boolean(company && company !== "All")
   const hasTrackFilter = Boolean(trackNumbers && trackNumbers.length > 0)
 
@@ -101,9 +104,6 @@ export async function fetchProblemsDirectClient({
   if (trackNumbers && trackNumbers.length > 0) {
     query = query.in("number", trackNumbers)
   }
-  if (search) {
-    query = query.ilike("title", `%${search}%`)
-  }
   if (difficulty && difficulty !== "All") {
     query = query.eq("difficulty", difficulty)
   }
@@ -113,13 +113,16 @@ export async function fetchProblemsDirectClient({
 
   query = query.order("number", { ascending: sortBy !== "number-desc" })
 
-  const [{ data: rawProblems, error: fallErr }, solvedRes, attemptedRes, statsRes] = await Promise.all([
+  const [{ data: rawProblems, error: fallErr }, solvedRes, attemptedRes, dailyAttemptedRes, statsRes] = await Promise.all([
     query,
     userId
       ? supabase.from("logiclab_user_solved_problems").select("problem_id").eq("user_id", userId)
       : Promise.resolve({ data: [] }),
     userId
       ? supabase.from("logiclab_problem_submissions").select("problem_id").eq("user_id", userId)
+      : Promise.resolve({ data: [] }),
+    userId
+      ? supabase.from("logiclab_daily_challenge_submissions").select("problem_id").eq("user_id", userId)
       : Promise.resolve({ data: [] }),
     supabase.from("logiclab_problem_stats").select("problem_id, accepted_submissions, total_submissions"),
   ])
@@ -130,6 +133,15 @@ export async function fetchProblemsDirectClient({
   }
 
   let filteredProblems = rawProblems
+
+  const cleanSearch = search.trim().toLowerCase().replace(/^#\s*/, "").replace(/\.$/, "")
+  if (cleanSearch) {
+    filteredProblems = filteredProblems.filter((p: any) => {
+      const matchesTitle = (p.title || "").toLowerCase().includes(cleanSearch)
+      const matchesNumber = p.number != null && String(p.number).includes(cleanSearch)
+      return matchesTitle || matchesNumber
+    })
+  }
 
   if (hasCompanyFilter) {
     const resolvedComp =
@@ -154,7 +166,10 @@ export async function fetchProblemsDirectClient({
   }
 
   const solvedIds = new Set<string>((solvedRes?.data || []).map((s: any) => s.problem_id))
-  const attemptedIds = new Set<string>((attemptedRes?.data || []).map((a: any) => a.problem_id))
+  const attemptedIds = new Set<string>([
+    ...(attemptedRes?.data || []).map((a: any) => a.problem_id),
+    ...(dailyAttemptedRes?.data || []).map((a: any) => a.problem_id),
+  ])
   const statsByProblem = new Map<string, { accepted: number; total: number }>()
   for (const row of statsRes?.data || []) {
     statsByProblem.set(row.problem_id, {

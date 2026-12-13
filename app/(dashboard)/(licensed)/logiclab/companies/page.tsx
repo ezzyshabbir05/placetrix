@@ -103,6 +103,9 @@ export default async function LogicLabCompaniesPage() {
                     isProblemAskedAtCompany(p, company.id)
                   );
                   const total = companyProblems.length;
+                  const easyCount = companyProblems.filter((p: any) => p.difficulty === "Easy").length;
+                  const mediumCount = companyProblems.filter((p: any) => p.difficulty === "Medium").length;
+                  const hardCount = companyProblems.filter((p: any) => p.difficulty === "Hard").length;
                   const solved = companyProblems.filter((p: any) => solvedIdSet.has(p.id)).length;
                   const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
                   const isComplete = total > 0 && solved === total;
@@ -114,9 +117,14 @@ export default async function LogicLabCompaniesPage() {
                     >
                       <CardHeader className="gap-2 pb-0">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-mono text-muted-foreground font-medium">
-                            {total} Question{total !== 1 ? "s" : ""}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-mono text-muted-foreground font-medium">
+                              {total} Question{total !== 1 ? "s" : ""}
+                            </span>
+                            <span className="text-[10px] font-mono text-muted-foreground/75">
+                              • {easyCount}E / {mediumCount}M / {hardCount}H
+                            </span>
+                          </div>
                           {isComplete ? (
                             <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
                               <CheckCircle2 className="size-3" /> Done

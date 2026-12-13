@@ -138,7 +138,7 @@ export async function getProblemDataSPA(
   }
 
   // Fallback to global allProblems if no track or company sequence was resolved
-  if (!prevProblemId && !nextProblemId && !trackId && !companyId) {
+  if (!prevProblemId && !nextProblemId && !trackContext && !companyContext) {
     const currentIndex = allProblems.findIndex((p: any) => p.id === problemId)
     if (currentIndex > 0) {
       prevProblemId = (allProblems[currentIndex - 1] as any).id
@@ -338,10 +338,15 @@ export async function fetchProblemsInfinite({
   let resolvedTrackNumbers = trackNumbers
   if (trackId && (!resolvedTrackNumbers || resolvedTrackNumbers.length === 0)) {
     const track = getTrackById(trackId)
-    if (track) {
-      const allGlobal = await getCachedGlobalProblemsList()
-      resolvedTrackNumbers = resolveTrackProblemNumbers(track, allGlobal)
+    if (!track) {
+      return { problems: [], hasMore: false, totalCount: 0 }
     }
+    const allGlobal = await getCachedGlobalProblemsList()
+    resolvedTrackNumbers = resolveTrackProblemNumbers(track, allGlobal)
+  }
+
+  if (Array.isArray(resolvedTrackNumbers) && resolvedTrackNumbers.length === 0) {
+    return { problems: [], hasMore: false, totalCount: 0 }
   }
 
   const hasCompanyFilter = Boolean(company && company !== "All")
@@ -393,7 +398,7 @@ export async function fetchProblemsInfinite({
 
   let filteredProblems = rawProblems;
 
-  const cleanSearch = search.trim().toLowerCase().replace(/^#\s*/, "");
+  const cleanSearch = search.trim().toLowerCase().replace(/^#\s*/, "").replace(/\.$/, "");
   if (cleanSearch) {
     filteredProblems = filteredProblems.filter((p: any) => {
       const matchesTitle = (p.title || "").toLowerCase().includes(cleanSearch);

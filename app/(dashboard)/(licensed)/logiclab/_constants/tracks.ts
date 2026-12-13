@@ -191,10 +191,15 @@ export const PREP_TRACKS: PrepTrack[] = [
 ];
 
 const DIFFICULTY_RANK: Record<string, number> = {
-  Easy: 0,
-  Medium: 1,
-  Hard: 2,
+  easy: 0,
+  medium: 1,
+  hard: 2,
 };
+
+function getDifficultyRank(diff?: string | null): number {
+  if (!diff) return 2;
+  return DIFFICULTY_RANK[diff.trim().toLowerCase()] ?? 2;
+}
 
 export interface TrackProblemMinimal {
   id?: string;
@@ -236,9 +241,9 @@ export function resolveTrackProblemNumbers(
     return curated;
   }
 
-  const normalizedTopics = new Set(track.topicTags.map((t) => t.toLowerCase()));
+  const normalizedTopics = new Set(track.topicTags.map((t) => t.trim().toLowerCase()));
   const maxRank =
-    track.autoSyncMaxDifficulty != null ? (DIFFICULTY_RANK[track.autoSyncMaxDifficulty] ?? 2) : 2;
+    track.autoSyncMaxDifficulty != null ? getDifficultyRank(track.autoSyncMaxDifficulty) : 2;
 
   const extraProblems: TrackProblemMinimal[] = [];
   for (const p of allProblems) {
@@ -247,20 +252,18 @@ export function resolveTrackProblemNumbers(
     if (num <= CURATED_MAX_PROBLEM_NUMBER) continue;
     if (seen.has(num) || excluded.has(num)) continue;
 
-    const diffRank = DIFFICULTY_RANK[p.difficulty || "Hard"] ?? 2;
+    const diffRank = getDifficultyRank(p.difficulty);
     if (diffRank > maxRank) continue;
 
     const tags = p.tags || [];
-    if (tags.some((t) => normalizedTopics.has(t.toLowerCase()))) {
+    if (tags.some((t) => normalizedTopics.has(t.trim().toLowerCase()))) {
       extraProblems.push(p);
       seen.add(num);
     }
   }
 
   extraProblems.sort((a, b) => {
-    const diffDiff =
-      (DIFFICULTY_RANK[a.difficulty || "Hard"] ?? 2) -
-      (DIFFICULTY_RANK[b.difficulty || "Hard"] ?? 2);
+    const diffDiff = getDifficultyRank(a.difficulty) - getDifficultyRank(b.difficulty);
     if (diffDiff !== 0) return diffDiff;
     return (a.number || 0) - (b.number || 0);
   });

@@ -226,124 +226,103 @@ export const COMPANY_CATALOG: CompanyInfo[] = [
   },
 ];
 
-// Specific known interview recurrence weights (roughly interviews / cycle)
-// Curated strictly against active problems in public.logiclab_problems (#1..#125).
+// Specific interview recurrence weights synced from leetcode-company-wise-problems (5. All.csv, freq >= 50)
+// across all 15 companies in COMPANY_CATALOG for matching problems in public.logiclab_problems.
 const PROBLEM_COMPANY_FREQUENCIES: Record<string, Record<string, number>> = {
-  "missing-number": { tcs: 48, infosys: 44, accenture: 42, cognizant: 34, wipro: 32, capgemini: 30, amazon: 36 },
-  "maximum-product-of-three-numbers": { tcs: 34, infosys: 30 },
-  "longest-consecutive-sequence": { google: 44, amazon: 40, microsoft: 36, flipkart: 32 },
-  "find-peak-element": { google: 38, meta: 35, amazon: 32, flipkart: 29 },
-  "best-time-to-buy-and-sell-stock": { amazon: 48, google: 38, meta: 34, apple: 32, adobe: 35, goldman_sachs: 39, tcs: 50, infosys: 45, cognizant: 42 },
-  "contains-duplicate": { amazon: 36, apple: 30, tcs: 46, infosys: 42, cognizant: 38, capgemini: 34 },
-  "find-minimum-in-rotated-sorted-array": { amazon: 35, google: 32, microsoft: 29, flipkart: 30, goldman_sachs: 28 },
-  "container-with-most-water": { amazon: 44, google: 38, uber: 35, goldman_sachs: 34, flipkart: 31 },
-  "trapping-rain-water": { amazon: 50, google: 45, goldman_sachs: 42, uber: 36, meta: 35, apple: 30, flipkart: 38, adobe: 33 },
-  "third-maximum-number": { tcs: 34, infosys: 30 },
-  "binary-search": { google: 32, microsoft: 30, tcs: 48, infosys: 44, cognizant: 40, accenture: 38 },
-  "find-first-and-last-position-of-element-in-sorted-array": { google: 37, amazon: 34, microsoft: 30, uber: 28 },
-  "majority-element": { amazon: 35, microsoft: 31, adobe: 29, tcs: 44, accenture: 41, cognizant: 36, wipro: 34, capgemini: 32 },
-  "single-number": { adobe: 26, tcs: 45, infosys: 40, cognizant: 38, wipro: 36, accenture: 35, capgemini: 31 },
-  "valid-palindrome": { meta: 40, microsoft: 28, tcs: 42, cognizant: 36, accenture: 34, wipro: 33, capgemini: 32 },
-  "maximum-subarray": { amazon: 47, microsoft: 41, google: 36, apple: 31, adobe: 37, goldman_sachs: 35, tcs: 50, infosys: 46, accenture: 42 },
-  "length-of-last-word": { tcs: 36, infosys: 32 },
-  "valid-parentheses": { amazon: 49, google: 42, microsoft: 41, meta: 36, apple: 33, goldman_sachs: 34, tcs: 52, infosys: 42, cognizant: 41 },
-  "product-of-array-except-self": { amazon: 45, meta: 40, apple: 34, google: 35, microsoft: 33, adobe: 31, goldman_sachs: 30 },
-  "single-element-in-a-sorted-array": { google: 32, amazon: 29, microsoft: 26 },
-  "longest-substring-without-repeating-characters": { amazon: 47, google: 43, microsoft: 37, meta: 35, apple: 32, flipkart: 36, goldman_sachs: 33 },
-  "climbing-stairs": { amazon: 38, microsoft: 32, adobe: 34, goldman_sachs: 31, tcs: 50, infosys: 46, cognizant: 38 },
-  "two-sum-ii-input-array-is-sorted": { amazon: 31, google: 27, tcs: 34 },
-  "move-zeroes": { amazon: 34, meta: 32, tcs: 45, infosys: 41, cognizant: 37, accenture: 39, capgemini: 35 },
-  "valid-anagram": { amazon: 34, microsoft: 31, tcs: 44, infosys: 40, cognizant: 36, accenture: 38, wipro: 34, capgemini: 33 },
-  "search-insert-position": { tcs: 40, infosys: 36 },
-  "plus-one": { tcs: 44, infosys: 40, cognizant: 38, wipro: 36, accenture: 35 },
-  "two-sum": { amazon: 54, google: 48, microsoft: 46, meta: 38, apple: 36, tcs: 54, infosys: 48, cognizant: 42, accenture: 44, wipro: 38, capgemini: 36 },
-  "jump-game": { amazon: 36, google: 32, uber: 30, infosys: 34 },
-  "search-in-rotated-sorted-array": { google: 43, microsoft: 39, amazon: 37, meta: 34, uber: 31, flipkart: 33 },
-  "max-consecutive-ones": { wipro: 34, capgemini: 31, tcs: 38 },
-  "palindrome-number": { tcs: 46, infosys: 43, cognizant: 40, wipro: 38, accenture: 39, capgemini: 36 },
-  "3sum": { amazon: 42, google: 37, meta: 36, microsoft: 32, apple: 30, flipkart: 31 },
-  "group-anagrams": { amazon: 42, microsoft: 36, google: 33, meta: 32, apple: 29, goldman_sachs: 30 },
-  "merge-intervals": { google: 45, meta: 43, amazon: 40, microsoft: 35, apple: 31, uber: 36, flipkart: 33, adobe: 32, tcs: 34, infosys: 31 },
-  "reverse-integer": { apple: 28, tcs: 42 },
-  "rotate-image": { amazon: 37, microsoft: 33, apple: 29, adobe: 34 },
-  "word-search": { amazon: 39, google: 35, apple: 28 },
-  "search-a-2d-matrix": { amazon: 36, microsoft: 32, adobe: 30 },
-  "number-of-islands": { amazon: 49, google: 43, microsoft: 39, meta: 38, apple: 33, uber: 37, flipkart: 34, goldman_sachs: 31 },
-  "roman-to-integer": { amazon: 32, microsoft: 28, apple: 26, tcs: 44, accenture: 41, capgemini: 34 },
-  "longest-common-prefix": { amazon: 30, microsoft: 27, tcs: 46, accenture: 43, capgemini: 36 },
-  "permutations": { amazon: 36, google: 33 },
-  "combination-sum": { amazon: 37, google: 34 },
-  "set-matrix-zeroes": { amazon: 36, microsoft: 33, adobe: 31 },
-  "median-of-two-sorted-arrays": { google: 46, amazon: 42, apple: 34, adobe: 32, goldman_sachs: 37 },
-  "first-missing-positive": { amazon: 41, google: 38, flipkart: 32 },
-  "subsets": { amazon: 38, google: 35, meta: 33, microsoft: 29 },
-  "sort-colors": { amazon: 38, microsoft: 33, flipkart: 30, adobe: 31, tcs: 44, infosys: 40 },
-  "counting-bits": { adobe: 28 },
-  "coin-change": { amazon: 43, google: 37, microsoft: 34, apple: 29, uber: 31, flipkart: 36, adobe: 34, goldman_sachs: 33, infosys: 36, tcs: 35 },
-  "longest-increasing-subsequence": { google: 41, amazon: 38, microsoft: 34, flipkart: 32, infosys: 33 },
-  "edit-distance": { google: 39, amazon: 36, flipkart: 31, adobe: 33 },
-  "unique-paths": { google: 34, amazon: 35, uber: 29, adobe: 31 },
-  "decode-ways": { google: 33, meta: 31, adobe: 29 },
-  "minimum-path-sum": { google: 31, flipkart: 30, goldman_sachs: 29, infosys: 32 },
-  "house-robber": { amazon: 37, google: 32, uber: 29, flipkart: 33, adobe: 34, infosys: 34 },
-  "jump-game-ii": { amazon: 32, google: 29, uber: 28 },
-  "word-break": { amazon: 41, google: 37, meta: 35, microsoft: 32, uber: 31, goldman_sachs: 29 },
-  "maximum-product-subarray": { amazon: 35, google: 31, adobe: 32 },
-  "kth-largest-element-in-an-array": { amazon: 43, meta: 38, google: 34, uber: 31, flipkart: 33, goldman_sachs: 30 },
-  "rotate-array": { amazon: 34, tcs: 40, infosys: 37 },
-  "reverse-string": { accenture: 40, wipro: 38, capgemini: 36 },
-  "remove-duplicates-from-sorted-array": { meta: 30, accenture: 39, wipro: 37, capgemini: 35 },
-  "intersection-of-two-arrays": { meta: 32 },
-  "ransom-note": { cognizant: 34, capgemini: 30 },
-  "pascal-s-triangle": { goldman_sachs: 30, tcs: 38 },
-  "add-binary": { meta: 33 },
-  "contains-duplicate-ii": { adobe: 26 },
-  "find-the-duplicate-number": { google: 32, amazon: 36 },
-  "power-of-two": { tcs: 43, infosys: 39, cognizant: 36, wipro: 35, accenture: 37 },
-  "valid-palindrome-ii": { meta: 37 },
-  "valid-sudoku": { uber: 30, amazon: 31, google: 29 },
-  "squares-of-a-sorted-array": { tcs: 40, infosys: 37, cognizant: 36, wipro: 35, accenture: 36 },
-  "first-unique-character-in-a-string": { amazon: 38, microsoft: 30, goldman_sachs: 35, tcs: 41, cognizant: 36, wipro: 33, capgemini: 32 },
-  "number-of-1-bits": { adobe: 27, wipro: 32 },
-  "sliding-window-maximum": { amazon: 41, google: 37, uber: 33, flipkart: 35 },
-  "letter-combinations-of-a-phone-number": { amazon: 35, meta: 32, uber: 29 },
-  "n-queens": { google: 29 },
-  "largest-rectangle-in-histogram": { google: 41, amazon: 37, flipkart: 34 },
-  "generate-parentheses": { google: 33, amazon: 35 },
-  "next-permutation": { google: 37, meta: 33, flipkart: 32 },
-  "minimum-window-substring": { amazon: 44, google: 40, meta: 38, uber: 34 },
-  "sudoku-solver": { google: 31, uber: 28 },
-  "multiply-strings": { meta: 29 },
-  "spiral-matrix-ii": { microsoft: 28, apple: 27, adobe: 29 },
-  "string-to-integer-atoi": { microsoft: 27, goldman_sachs: 28 },
-  "longest-valid-parentheses": { meta: 31, google: 36 },
-  "longest-palindromic-substring": { amazon: 40, google: 35, apple: 30, adobe: 34 },
-  "reverse-words-in-a-string": { microsoft: 28, adobe: 28 },
-  "the-warehouse-robot": { tcs: 40, infosys: 36, wipro: 35, cognizant: 34, capgemini: 32 },
-  "the-spy-s-caesar-cipher": { amazon: 30, tcs: 38, accenture: 35 },
-  "the-spreading-wildfire": { google: 36, amazon: 34, microsoft: 31, uber: 33 },
-  "the-midnight-heist": { amazon: 35, google: 34, microsoft: 31, meta: 30, goldman_sachs: 29 },
-  "the-election-ballot-scanner": { tcs: 41, wipro: 36, cognizant: 35, accenture: 34, capgemini: 33 },
-  "the-summit-trail": { tcs: 38, wipro: 34, cognizant: 33 },
-  "the-sunset-view": { amazon: 33, microsoft: 29, google: 31, flipkart: 31 },
-  "the-rolling-sales-window": { amazon: 36, google: 35, microsoft: 31, meta: 33, apple: 28, uber: 32 },
-  "the-broken-calculator": { amazon: 34, google: 32, microsoft: 29, uber: 29 },
-  "the-treasure-hunt-grid": { amazon: 37, google: 36, microsoft: 32, meta: 30, goldman_sachs: 30 },
-  "the-library-book-sorter": { tcs: 39, wipro: 35, infosys: 36, cognizant: 33, capgemini: 31 },
-  "the-drone-delivery-range": { tcs: 37, infosys: 34, wipro: 32, accenture: 33 },
-  "the-coffee-shop-queue": { amazon: 34, apple: 27, flipkart: 30, tcs: 39, accenture: 36, infosys: 35 },
-  "the-fruit-picker": { amazon: 36, google: 34, meta: 32, uber: 31 },
-  "the-rogue-robot": { amazon: 32, google: 31, microsoft: 28 },
-  "the-ticket-booth": { tcs: 38, wipro: 34, infosys: 35, accenture: 34, cognizant: 32 },
-  "the-scoreboard-replay": { amazon: 31, google: 29, tcs: 37 },
-  "the-house-painter": { amazon: 36, google: 34, microsoft: 31, meta: 30, flipkart: 31 },
-  "the-maze-navigator": { amazon: 35, google: 33, microsoft: 30, uber: 32 },
-  "the-alien-signal": { tcs: 38, wipro: 34, infosys: 35, accenture: 31, capgemini: 30 },
-  "the-coin-collector": { amazon: 38, google: 36, microsoft: 33, goldman_sachs: 35, uber: 30, flipkart: 33 },
-  "the-smuggler-s-bag": { amazon: 39, google: 37, microsoft: 34, goldman_sachs: 36, flipkart: 34 },
-  "the-ancient-inscription": { amazon: 37, google: 36, microsoft: 32, meta: 31, adobe: 32 },
-  "the-sequence-decoder": { amazon: 35, google: 34, microsoft: 31, meta: 32 },
-  "the-space-station": { amazon: 38, google: 37, microsoft: 34, goldman_sachs: 35 },
+  "missing-number": { amazon: 54, tcs: 50 },
+  "maximum-product-of-three-numbers": { tcs: 57 },
+  "longest-consecutive-sequence": { amazon: 71, google: 71, microsoft: 63, meta: 56, apple: 53, tcs: 57 },
+  "find-peak-element": { amazon: 60, google: 57, microsoft: 63, meta: 86, adobe: 55, infosys: 54, accenture: 54 },
+  "best-time-to-buy-and-sell-stock": { amazon: 84, google: 72, microsoft: 78, meta: 84, apple: 80, uber: 74, flipkart: 52, adobe: 79, goldman_sachs: 56, tcs: 80, infosys: 78, cognizant: 73, accenture: 88, wipro: 73, capgemini: 62 },
+  "contains-duplicate": { amazon: 58, google: 55, microsoft: 57, meta: 51, tcs: 65, accenture: 54, capgemini: 68 },
+  "find-minimum-in-rotated-sorted-array": { microsoft: 51, goldman_sachs: 54 },
+  "container-with-most-water": { amazon: 76, google: 68, microsoft: 71, meta: 65, flipkart: 85, goldman_sachs: 66, tcs: 82, infosys: 68, accenture: 71, capgemini: 52 },
+  "trapping-rain-water": { amazon: 88, google: 74, microsoft: 78, meta: 64, apple: 63, flipkart: 68, adobe: 74, goldman_sachs: 100, tcs: 57, infosys: 66, accenture: 54, capgemini: 52 },
+  "binary-search": { google: 52 },
+  "find-first-and-last-position-of-element-in-sorted-array": { amazon: 62, google: 53, microsoft: 53, meta: 74, apple: 65, tcs: 57, capgemini: 62 },
+  "majority-element": { amazon: 69, google: 67, microsoft: 70, meta: 59, adobe: 91, tcs: 72, infosys: 54, cognizant: 57, accenture: 81 },
+  "single-number": { amazon: 59, google: 58, microsoft: 52, meta: 51, adobe: 55, tcs: 72, cognizant: 57 },
+  "valid-palindrome": { amazon: 55, google: 52, microsoft: 59, meta: 84, apple: 70, tcs: 69, cognizant: 64 },
+  "maximum-subarray": { amazon: 72, google: 65, microsoft: 75, meta: 63, apple: 65, goldman_sachs: 52, tcs: 85, infosys: 76, accenture: 75 },
+  "length-of-last-word": { tcs: 50 },
+  "valid-parentheses": { amazon: 74, google: 67, microsoft: 72, meta: 76, apple: 70, adobe: 74, tcs: 75, infosys: 68, cognizant: 73, wipro: 63 },
+  "product-of-array-except-self": { amazon: 68, google: 53, microsoft: 64, meta: 54, apple: 67, uber: 72, adobe: 55 },
+  "single-element-in-a-sorted-array": { amazon: 59, google: 53, microsoft: 61, tcs: 54 },
+  "longest-substring-without-repeating-characters": { amazon: 84, google: 73, microsoft: 80, meta: 71, apple: 69, adobe: 98, goldman_sachs: 64, tcs: 73, infosys: 93, cognizant: 87, accenture: 81, wipro: 73, capgemini: 68 },
+  "climbing-stairs": { amazon: 67, google: 63, microsoft: 66, meta: 58, apple: 55, adobe: 89, tcs: 59, infosys: 68, cognizant: 57, accenture: 75 },
+  "two-sum-ii-input-array-is-sorted": { amazon: 56, tcs: 57 },
+  "move-zeroes": { amazon: 61, google: 60, microsoft: 65, meta: 63, apple: 59, tcs: 80, infosys: 68, cognizant: 73, accenture: 75, capgemini: 73 },
+  "valid-anagram": { amazon: 65, google: 58, microsoft: 63, meta: 56, uber: 57, tcs: 78, infosys: 68, cognizant: 69, accenture: 54, wipro: 73, capgemini: 68 },
+  "search-insert-position": { amazon: 56, google: 55, microsoft: 57, accenture: 54 },
+  "plus-one": { google: 56, meta: 55, tcs: 50, capgemini: 52 },
+  "two-sum": { amazon: 100, google: 100, microsoft: 100, meta: 93, apple: 86, uber: 55, flipkart: 75, adobe: 100, goldman_sachs: 54, tcs: 100, infosys: 100, cognizant: 95, accenture: 100, wipro: 100, capgemini: 100 },
+  "jump-game": { amazon: 66, google: 56, microsoft: 57, adobe: 69, infosys: 58 },
+  "search-in-rotated-sorted-array": { amazon: 72, google: 57, microsoft: 69, meta: 59, uber: 57, flipkart: 59, adobe: 63, goldman_sachs: 58, tcs: 61, infosys: 50 },
+  "max-consecutive-ones": { amazon: 50, google: 56, cognizant: 57, accenture: 61, wipro: 63 },
+  "palindrome-number": { amazon: 70, google: 74, microsoft: 73, meta: 66, tcs: 89, infosys: 73, cognizant: 89, accenture: 84, wipro: 73, capgemini: 52 },
+  "3sum": { amazon: 79, google: 73, microsoft: 75, meta: 72, apple: 59, flipkart: 52, adobe: 86, tcs: 73, infosys: 66, accenture: 66 },
+  "group-anagrams": { amazon: 80, google: 58, microsoft: 70, meta: 61, apple: 74, uber: 62, adobe: 96, goldman_sachs: 57, tcs: 57, infosys: 66, wipro: 80, capgemini: 52 },
+  "merge-intervals": { amazon: 76, google: 65, microsoft: 72, meta: 85, apple: 84, flipkart: 52, adobe: 91, goldman_sachs: 61, tcs: 57, infosys: 63, accenture: 61, wipro: 63 },
+  "reverse-integer": { amazon: 63, google: 66, microsoft: 63, meta: 56, apple: 64, tcs: 67, cognizant: 57, accenture: 78, capgemini: 52 },
+  "rotate-image": { amazon: 63, google: 56, microsoft: 66, meta: 54, apple: 65, infosys: 54 },
+  "word-search": { amazon: 65, microsoft: 54, uber: 79 },
+  "search-a-2d-matrix": { amazon: 58, microsoft: 53, adobe: 63 },
+  "number-of-islands": { amazon: 85, google: 64, microsoft: 72, meta: 65, apple: 80, uber: 89, adobe: 69, goldman_sachs: 60, infosys: 61, accenture: 66 },
+  "roman-to-integer": { amazon: 60, google: 65, microsoft: 69, meta: 63, uber: 55, adobe: 55, tcs: 73, capgemini: 52 },
+  "longest-common-prefix": { amazon: 74, google: 74, microsoft: 72, meta: 71, apple: 76, adobe: 69, tcs: 73, infosys: 63, wipro: 85, capgemini: 68 },
+  "permutations": { amazon: 57, microsoft: 55, infosys: 54 },
+  "combination-sum": { amazon: 53, uber: 52 },
+  "set-matrix-zeroes": { amazon: 55, google: 51, microsoft: 56, meta: 57 },
+  "median-of-two-sorted-arrays": { amazon: 77, google: 74, microsoft: 75, meta: 70, apple: 63, adobe: 86, goldman_sachs: 80, tcs: 63, cognizant: 69, accenture: 61, capgemini: 62 },
+  "first-missing-positive": { amazon: 61, tcs: 73, cognizant: 57 },
+  "subsets": { amazon: 65, google: 52, microsoft: 59, meta: 64, uber: 52 },
+  "sort-colors": { amazon: 62, google: 54, microsoft: 65, meta: 57, adobe: 55, tcs: 73, capgemini: 52 },
+  "coin-change": { amazon: 63, microsoft: 53, uber: 57, adobe: 55, infosys: 54 },
+  "longest-increasing-subsequence": { amazon: 52, google: 52, microsoft: 56, infosys: 58 },
+  "edit-distance": { amazon: 53, flipkart: 52, infosys: 61 },
+  "unique-paths": { amazon: 61, meta: 52, flipkart: 59 },
+  "decode-ways": { uber: 52, goldman_sachs: 52 },
+  "minimum-path-sum": { microsoft: 54, goldman_sachs: 70, infosys: 54 },
+  "house-robber": { amazon: 67, google: 57, microsoft: 60, tcs: 50, infosys: 70 },
+  "jump-game-ii": { amazon: 59, microsoft: 53, flipkart: 52 },
+  "word-break": { amazon: 59, microsoft: 51, meta: 54, apple: 59, uber: 62 },
+  "maximum-product-subarray": { amazon: 53, google: 51, adobe: 74, tcs: 63, infosys: 50 },
+  "kth-largest-element-in-an-array": { amazon: 63, google: 55, microsoft: 61, meta: 94, apple: 68, flipkart: 59, accenture: 54 },
+  "rotate-array": { amazon: 58, google: 56, microsoft: 62, apple: 78, tcs: 67, infosys: 54, accenture: 71, capgemini: 62 },
+  "reverse-string": { tcs: 70, wipro: 63 },
+  "remove-duplicates-from-sorted-array": { amazon: 64, google: 66, microsoft: 72, meta: 69, tcs: 70, infosys: 50, cognizant: 57, accenture: 66, capgemini: 68 },
+  "intersection-of-two-arrays": { google: 51, accenture: 66 },
+  "remove-element": { amazon: 55, google: 58, microsoft: 55 },
+  "ransom-note": { apple: 53 },
+  "sqrt-x": { amazon: 59, google: 52, apple: 51, tcs: 50 },
+  "pascal-s-triangle": { amazon: 61, google: 58, microsoft: 55, meta: 51, apple: 51, accenture: 54, wipro: 63 },
+  "add-binary": { amazon: 50, google: 53, meta: 52, tcs: 50, wipro: 63, capgemini: 52 },
+  "isomorphic-strings": { accenture: 54 },
+  "contains-duplicate-ii": { meta: 61, adobe: 55, tcs: 59, accenture: 61 },
+  "find-the-duplicate-number": { amazon: 57 },
+  "power-of-two": { google: 53 },
+  "valid-palindrome-ii": { meta: 96 },
+  "valid-sudoku": { amazon: 59, apple: 75, uber: 63 },
+  "squares-of-a-sorted-array": { meta: 55, uber: 89, tcs: 54 },
+  "first-unique-character-in-a-string": { amazon: 55, apple: 53, goldman_sachs: 78, tcs: 65 },
+  "number-of-1-bits": { apple: 55 },
+  "sliding-window-maximum": { amazon: 66, google: 55, microsoft: 56, meta: 55 },
+  "3sum-closest": { amazon: 52, google: 51 },
+  "4sum": { amazon: 60, google: 57, microsoft: 53, meta: 52, infosys: 50, accenture: 61, capgemini: 62 },
+  "letter-combinations-of-a-phone-number": { amazon: 66, google: 58, microsoft: 59, meta: 55, uber: 63, tcs: 54, accenture: 66 },
+  "n-queens": { amazon: 61, google: 59, microsoft: 60, adobe: 55 },
+  "largest-rectangle-in-histogram": { amazon: 61, google: 57, microsoft: 57, flipkart: 68, tcs: 57, accenture: 54 },
+  "generate-parentheses": { amazon: 70, google: 62, microsoft: 65, meta: 61, uber: 52, flipkart: 52, adobe: 55, infosys: 61 },
+  "integer-to-roman": { amazon: 53, microsoft: 51, adobe: 74, tcs: 70 },
+  "next-permutation": { amazon: 64, google: 61, microsoft: 67, meta: 80, flipkart: 52, adobe: 69, tcs: 50, infosys: 63, accenture: 61 },
+  "minimum-window-substring": { amazon: 62, microsoft: 55, meta: 73, uber: 57, adobe: 79, infosys: 54 },
+  "sudoku-solver": { uber: 55 },
+  "string-to-integer-atoi": { amazon: 55, microsoft: 52, meta: 57, uber: 52, adobe: 63 },
+  "longest-valid-parentheses": { amazon: 51, meta: 55 },
+  "zigzag-conversion": { amazon: 58, google: 54 },
+  "longest-palindromic-substring": { amazon: 79, google: 69, microsoft: 80, meta: 68, flipkart: 52, adobe: 82, tcs: 92, infosys: 70, cognizant: 85, accenture: 54 },
+  "reverse-words-in-a-string": { amazon: 51, microsoft: 57, apple: 65, infosys: 54, capgemini: 52 },
+  "find-the-index-of-the-first-occurrence-in-a-string": { amazon: 56, google: 56, microsoft: 58, meta: 51, apple: 53, tcs: 67, cognizant: 57, capgemini: 62 },
 };
 
 /**
@@ -394,18 +373,32 @@ export interface ProblemCompanyBadge {
   frequency: number;
 }
 
+export const CURATED_COMPANY_CATALOG_MAX_NUMBER = 125;
+
+/**
+ * Problems #1..#125 are strictly matched against CSV-confirmed PROBLEM_COMPANY_FREQUENCIES.
+ * Tag-based matching applies to newly added problems (#126+) or unnumbered test objects.
+ */
+function shouldUseCompanyTagFallback(problem: { number?: number | null }): boolean {
+  if (typeof problem.number === "number") {
+    return problem.number > CURATED_COMPANY_CATALOG_MAX_NUMBER;
+  }
+  return true;
+}
+
 /**
  * Extracts all company badges with interview recurrence frequencies for a problem.
- * Matches both explicit company tags and known company frequency entries for the problem title.
+ * Uses confirmed CSV frequency mappings for #1..#125, and also supports tags for #126+.
  */
 export function getProblemCompanyBadges(problem: {
+  number?: number | null;
   title?: string;
   tags?: string[];
 }): ProblemCompanyBadge[] {
   const matched = new Map<string, ProblemCompanyBadge>();
 
-  // 1. Check explicit tags on the problem
-  if (Array.isArray(problem.tags)) {
+  // 1. Check explicit tags (for newly added problems #126+ not yet in static frequencies)
+  if (shouldUseCompanyTagFallback(problem) && Array.isArray(problem.tags)) {
     for (const tag of problem.tags) {
       const company = getCompanyByTag(tag);
       if (company && !matched.has(company.id)) {
@@ -436,13 +429,14 @@ export function getProblemCompanyBadges(problem: {
 }
 
 /**
- * Checks if a problem was asked at a given company (via tags or known title frequency mapping)
+ * Checks if a problem was asked at a given company (strictly CSV-confirmed for #1..#125,
+ * plus explicit tag fallback for #126+).
  */
 export function isProblemAskedAtCompany(
-  problem: { title?: string; tags?: string[] },
+  problem: { number?: number | null; title?: string; tags?: string[] },
   companyId: string
 ): boolean {
-  if (Array.isArray(problem.tags)) {
+  if (shouldUseCompanyTagFallback(problem) && Array.isArray(problem.tags)) {
     for (const tag of problem.tags) {
       const company = getCompanyByTag(tag);
       if (company?.id === companyId) return true;

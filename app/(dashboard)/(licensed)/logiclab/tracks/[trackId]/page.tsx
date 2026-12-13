@@ -11,9 +11,9 @@ import {
 } from "lucide-react";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
 import {
-  TrackProblemListClient,
-  type TrackProblemItem,
-} from "../../_components/TrackProblemListClient";
+  CuratedProblemListClient,
+  type CuratedProblemItem,
+} from "../../_components/CuratedProblemListClient";
 
 export async function generateMetadata({
   params,
@@ -56,7 +56,7 @@ export default async function TrackDetailPage({
   const problemIds = orderedProblems.map((p) => p.id);
 
   // 2. Fetch candidate's solved & attempted status for these problems
-  const [solvedRes, subRes] = problemIds.length > 0
+  const [solvedRes, subRes, dailySubRes] = problemIds.length > 0
     ? await Promise.all([
         supabase
           .from("logiclab_user_solved_problems")
@@ -68,18 +68,26 @@ export default async function TrackDetailPage({
           .select("problem_id, status")
           .eq("user_id", profile.id)
           .in("problem_id", problemIds),
+        supabase
+          .from("logiclab_daily_challenge_submissions")
+          .select("problem_id, status")
+          .eq("user_id", profile.id)
+          .in("problem_id", problemIds),
       ])
-    : [{ data: [] }, { data: [] }];
+    : [{ data: [] }, { data: [] }, { data: [] }];
 
   const solvedIdSet = new Set<string>((solvedRes.data || []).map((r: any) => r.problem_id));
   const attemptedIdSet = new Set<string>();
-  (subRes.data || []).forEach((r: any) => {
-    if (!solvedIdSet.has(r.problem_id)) {
+  for (const r of [...(subRes.data || []), ...(dailySubRes.data || [])]) {
+    if (r?.problem_id && !solvedIdSet.has(r.problem_id)) {
       attemptedIdSet.add(r.problem_id);
     }
-  });
+  }
 
   const total = orderedProblems.length;
+  const easyCount = orderedProblems.filter((p) => p.difficulty === "Easy").length;
+  const mediumCount = orderedProblems.filter((p) => p.difficulty === "Medium").length;
+  const hardCount = orderedProblems.filter((p) => p.difficulty === "Hard").length;
   const solvedCount = orderedProblems.filter((p) => solvedIdSet.has(p.id)).length;
   const progressPct = total > 0 ? Math.round((solvedCount / total) * 100) : 0;
 
@@ -105,9 +113,12 @@ export default async function TrackDetailPage({
       <Card className="p-6 shadow-2xs">
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-6">
           <div className="space-y-2.5 max-w-2xl">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded bg-muted text-muted-foreground">
                 {total} Problems
+              </span>
+              <span className="text-[10px] font-mono text-muted-foreground/80">
+                • {easyCount}E / {mediumCount}M / {hardCount}H
               </span>
               <span className="text-[11px] text-muted-foreground font-mono">
                 {track.targetRole}
@@ -179,13 +190,16 @@ export default async function TrackDetailPage({
       </div>
 
       {/* Filterable Structured Problem List */}
-      <TrackProblemListClient
-        trackId={track.id}
-        problems={orderedProblems.map((problem, index): TrackProblemItem => {
+      <CuratedProblemListClient
+        mode="track"
+        contextId={track.id}
+        problems={orderedProblems.map((problem, index): CuratedProblemItem => {
           const isSolved = solvedIdSet.has(problem.id);
           const isAttempted = attemptedIdSet.has(problem.id);
           const companyBadges = getProblemCompanyBadges(problem);
-          const topicTags = (problem.tags || []).filter((t: string) => !isCompanyTag(t));
+          const topicTags = (problem.tags || [])
+            .map((t: string) => t.trim())
+            .filter((t: string) => t.length > 0 && !isCompanyTag(t));
 
           return {
             id: problem.id,

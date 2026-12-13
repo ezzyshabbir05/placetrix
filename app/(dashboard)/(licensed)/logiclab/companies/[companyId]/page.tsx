@@ -2,16 +2,30 @@ import { createClient as createServerClient } from "@/lib/supabase/server";
 import { getUserProfile } from "@/lib/supabase/profile";
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
-import { COMPANY_CATALOG, isProblemAskedAtCompany, getCompanyFrequency } from "../../_constants/companies";
+import {
+  COMPANY_CATALOG,
+  isCompanyTag,
+  isProblemAskedAtCompany,
+  sortCompanyProblems,
+} from "../../_constants/companies";
 import {
   ArrowLeft,
-  ArrowRight,
   CheckCircle2,
-  CircleCheck,
-  CircleDot,
   Play,
 } from "lucide-react";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
+import {
+  CuratedProblemListClient,
+  type CuratedProblemItem,
+} from "../../_components/CuratedProblemListClient";
+
+interface CompanyProblemRow {
+  id: string;
+  number: number | null;
+  title: string;
+  difficulty: string;
+  tags?: string[] | null;
+}
 
 export async function generateMetadata({
   params,
@@ -44,45 +58,53 @@ export default async function CompanyDetailPage({
 
   const supabase = (await createServerClient()) as any;
 
-  // 1. Fetch all problems and user's solved records
-  const [{ data: allProblems }, { data: userSolvedData }, { data: subData }] = await Promise.all([
-    supabase
-      .from("logiclab_problems")
-      .select("id, number, title, difficulty, tags")
-      .order("number", { ascending: true }),
-    supabase
-      .from("logiclab_user_solved_problems")
-      .select("problem_id")
-      .eq("user_id", profile.id),
-    supabase
-      .from("logiclab_problem_submissions")
-      .select("problem_id, status")
-      .eq("user_id", profile.id),
-  ]);
+  // 1. Fetch all problems and user's solved/attempted records
+  const [{ data: allProblems }, { data: userSolvedData }, { data: subData }, { data: dailySubData }] =
+    await Promise.all([
+      supabase
+        .from("logiclab_problems")
+        .select("id, number, title, difficulty, tags")
+        .order("number", { ascending: true }),
+      supabase
+        .from("logiclab_user_solved_problems")
+        .select("problem_id")
+        .eq("user_id", profile.id),
+      supabase
+        .from("logiclab_problem_submissions")
+        .select("problem_id")
+        .eq("user_id", profile.id),
+      supabase
+        .from("logiclab_daily_challenge_submissions")
+        .select("problem_id")
+        .eq("user_id", profile.id),
+    ]);
 
   const solvedIdSet = new Set<string>((userSolvedData || []).map((r: any) => r.problem_id));
   const attemptedIdSet = new Set<string>();
-  (subData || []).forEach((r: any) => {
-    if (!solvedIdSet.has(r.problem_id)) {
+  for (const r of [...(subData || []), ...(dailySubData || [])]) {
+    if (r?.problem_id && !solvedIdSet.has(r.problem_id)) {
       attemptedIdSet.add(r.problem_id);
     }
-  });
+  }
 
-  // Filter problems for this company
-  const companyProblems = (allProblems || [])
-    .filter((p: any) => isProblemAskedAtCompany(p, company.id))
-    .map((p: any) => ({
-      ...p,
-      frequency: getCompanyFrequency(company.id, p.title),
-    }))
-    .sort((a: any, b: any) => b.frequency - a.frequency || (a.number || 0) - (b.number || 0));
+  // Filter and sort problems consistently for this company
+  const typedProblems = ((allProblems || []) as CompanyProblemRow[]).filter((p) =>
+    isProblemAskedAtCompany(
+      { number: p.number, title: p.title, tags: p.tags || undefined },
+      company.id
+    )
+  );
+  const companyProblems = sortCompanyProblems(company.id, typedProblems);
 
   const total = companyProblems.length;
-  const solvedCount = companyProblems.filter((p: any) => solvedIdSet.has(p.id)).length;
+  const easyCount = companyProblems.filter((p) => p.difficulty === "Easy").length;
+  const mediumCount = companyProblems.filter((p) => p.difficulty === "Medium").length;
+  const hardCount = companyProblems.filter((p) => p.difficulty === "Hard").length;
+  const solvedCount = companyProblems.filter((p) => solvedIdSet.has(p.id)).length;
   const progressPct = total > 0 ? Math.round((solvedCount / total) * 100) : 0;
 
   // Find next unsolved problem
-  const nextUnsolvedProblem = companyProblems.find((p: any) => !solvedIdSet.has(p.id));
+  const nextUnsolvedProblem = companyProblems.find((p) => !solvedIdSet.has(p.id));
 
   return (
     <div className="flex flex-col gap-6 px-4 py-6 md:px-8 md:py-8 w-full">
@@ -103,12 +125,15 @@ export default async function CompanyDetailPage({
       <Card className="p-6 shadow-2xs">
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-6">
           <div className="space-y-2.5 max-w-2xl">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded bg-muted text-muted-foreground">
                 {company.category}
               </span>
               <span className="text-[11px] text-muted-foreground font-mono">
-                ~{company.defaultFrequency}x Avg Recurrence
+                {total} Problems • {easyCount}E / {mediumCount}M / {hardCount}H
+              </span>
+              <span className="text-[11px] text-muted-foreground font-mono">
+                • ~{company.defaultFrequency}x Avg Recurrence
               </span>
             </div>
 
@@ -161,81 +186,31 @@ export default async function CompanyDetailPage({
         <h2 className="text-sm font-semibold tracking-tight text-foreground">
           Questions Ranked by Interview Frequency
         </h2>
-        <span className="text-xs text-muted-foreground font-mono">
-          {companyProblems.length} Problems
-        </span>
       </div>
 
-      {/* Structured Problem List */}
-      <div className="flex flex-col gap-1.5">
-        {companyProblems.map((problem: any) => {
+      {/* Filterable Structured Problem List */}
+      <CuratedProblemListClient
+        mode="company"
+        contextId={company.id}
+        problems={companyProblems.map((problem): CuratedProblemItem => {
           const isSolved = solvedIdSet.has(problem.id);
           const isAttempted = attemptedIdSet.has(problem.id);
+          const topicTags = (problem.tags || [])
+            .map((t: string) => t.trim())
+            .filter((t: string) => t.length > 0 && !isCompanyTag(t));
 
-          return (
-            <Link
-              key={problem.id}
-              href={`/logiclab/problems/${problem.id}?company=${company.id}`}
-              className="group flex items-center justify-between gap-3 px-4 py-3 rounded-lg border border-border/60 bg-card hover:border-foreground/30 hover:bg-muted/30 transition-all select-none"
-            >
-              {/* Left: Status & Problem Info */}
-              <div className="flex items-center gap-3.5 min-w-0">
-                {/* Solved Status */}
-                <div className="shrink-0 flex items-center justify-center w-5">
-                  {isSolved ? (
-                    <CircleCheck className="size-4 text-emerald-500" />
-                  ) : isAttempted ? (
-                    <CircleDot className="size-4 text-amber-500" />
-                  ) : (
-                    <div className="size-3.5 rounded-full border-2 border-muted-foreground/40" />
-                  )}
-                </div>
-
-                {/* Problem # and Title */}
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="text-xs font-mono text-muted-foreground shrink-0">
-                    #{problem.number}
-                  </span>
-                  <span className="text-xs sm:text-sm font-medium text-foreground group-hover:text-foreground truncate">
-                    {problem.title}
-                  </span>
-                </div>
-              </div>
-
-              {/* Right: Frequency, Difficulty & Action */}
-              <div className="flex items-center gap-3 shrink-0">
-                {/* Interview Frequency Badge */}
-                {problem.frequency > 0 && (
-                  <span className="hidden sm:inline-block text-[10px] font-mono text-muted-foreground bg-muted/40 border border-border/50 px-2 py-0.5 rounded">
-                    ~{problem.frequency}x asked
-                  </span>
-                )}
-
-                {/* Difficulty Text */}
-                <span
-                  className={
-                    problem.difficulty === "Easy"
-                      ? "text-xs font-semibold text-emerald-500"
-                      : problem.difficulty === "Medium"
-                      ? "text-xs font-semibold text-amber-500"
-                      : "text-xs font-semibold text-rose-500"
-                  }
-                >
-                  {problem.difficulty}
-                </span>
-
-                {/* Clean Arrow */}
-                <div className="flex items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground pl-1">
-                  <span className="hidden md:inline text-[11px] font-medium">
-                    {isSolved ? "Review" : "Solve"}
-                  </span>
-                  <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                </div>
-              </div>
-            </Link>
-          );
+          return {
+            id: problem.id,
+            number: problem.number ?? null,
+            title: problem.title,
+            difficulty: problem.difficulty || "Medium",
+            status: isSolved ? "solved" : isAttempted ? "attempted" : "unsolved",
+            primaryTopic: topicTags[0] || null,
+            topicTags,
+            frequency: problem.frequency,
+          };
         })}
-      </div>
+      />
     </div>
   );
 }

@@ -29,7 +29,7 @@ export function useProblemList({
   useEffect(() => {
     if (!isProblemListOpen) return;
 
-    const pageLimit = trackId || companyId ? 60 : 20;
+    const pageLimit = trackId || companyId ? 100 : 20;
     const timer = setTimeout(() => {
       const fetchInitialProblems = async () => {
         setIsLoadingProblems(true);
@@ -75,7 +75,7 @@ export function useProblemList({
       const { problems: next, hasMore: more } = await fetchProblemsInfinite({
         userId,
         offset: nextOffset,
-        limit: trackId || companyId ? 60 : 20,
+        limit: trackId || companyId ? 100 : 20,
         search: searchQuery,
         tab: statusFilter,
         difficulty:
