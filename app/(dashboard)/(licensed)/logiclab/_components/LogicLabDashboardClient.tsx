@@ -210,8 +210,12 @@ export function LogicLabDashboardClient({
   const activityCalendar = data?.activityCalendar || []
   const allTags = data?.allTags || []
   const tagCounts = data?.tagCounts || {}
+  const companyCounts = data?.companyCounts || {}
   const potd = data?.initialPotd || null
   const fullPotdProblem = data?.fullPotdProblem || null
+
+  const getResolvedTrackNumbers = (trackId: string | null) =>
+    trackId ? (data?.trackProblemNumbers?.[trackId] ?? getTrackById(trackId)?.problemNumbers) : undefined
 
   const [searchInput, setSearchInput] = useState("")
   const [activeTab, setActiveTab] = useState("all")
@@ -409,7 +413,7 @@ export function LogicLabDashboardClient({
 
     setIsLoadingMore(true)
     try {
-      const currentTrackNumbers = activeTrackId ? getTrackById(activeTrackId)?.problemNumbers : undefined
+      const currentTrackNumbers = getResolvedTrackNumbers(activeTrackId)
       const { problems: next, hasMore: more } = await fetchProblemsClient({
         offset,
         limit: 20,
@@ -452,20 +456,20 @@ export function LogicLabDashboardClient({
     setSearchInput(val)
     if (searchDebounce.current) clearTimeout(searchDebounce.current)
     searchDebounce.current = setTimeout(() => {
-      const currentTrackNumbers = activeTrackId ? getTrackById(activeTrackId)?.problemNumbers : undefined
+      const currentTrackNumbers = getResolvedTrackNumbers(activeTrackId)
       resetAndFetch(val, activeTab, activeDifficulty, activeTag, activeSort, activeCompany, currentTrackNumbers)
     }, 400)
   }
 
   const handleCompanySelect = (companyName: string) => {
     setActiveCompany(companyName)
-    const currentTrackNumbers = activeTrackId ? getTrackById(activeTrackId)?.problemNumbers : undefined
+    const currentTrackNumbers = getResolvedTrackNumbers(activeTrackId)
     resetAndFetch(searchInput, activeTab, activeDifficulty, activeTag, activeSort, companyName, currentTrackNumbers)
   }
 
   const handleSelectTrack = (trackId: string | null) => {
     setActiveTrackId(trackId)
-    const trackNumbers = trackId ? getTrackById(trackId)?.problemNumbers : undefined
+    const trackNumbers = getResolvedTrackNumbers(trackId)
     resetAndFetch(searchInput, activeTab, activeDifficulty, activeTag, activeSort, activeCompany, trackNumbers)
     if (trackId) {
       setActiveView("problems")
@@ -485,7 +489,7 @@ export function LogicLabDashboardClient({
     if (key === "tag") setActiveTag(val)
     if (key === "company") setActiveCompany(val)
     if (key === "sortBy") setActiveSort(val)
-    const currentTrackNumbers = activeTrackId ? getTrackById(activeTrackId)?.problemNumbers : undefined
+    const currentTrackNumbers = getResolvedTrackNumbers(activeTrackId)
     resetAndFetch(searchInput, next.tab, next.difficulty, next.tag, next.sortBy, next.company, currentTrackNumbers)
   }
 
@@ -957,7 +961,7 @@ export function LogicLabDashboardClient({
                         </div>
 
                         {/* Acceptance Rate (visible on desktop) */}
-                        {problem.acceptance_rate !== null && (
+                        {problem.acceptance_rate != null && (
                           <div className="hidden md:flex items-center gap-1 shrink-0 text-xs text-muted-foreground/70">
                             <span>{problem.acceptance_rate}%</span>
                             {problem.total_submissions > 0 && (
@@ -1195,7 +1199,7 @@ export function LogicLabDashboardClient({
                       </button>
                       {COMPANY_CATALOG.map((comp) => {
                         const isSelected = activeCompany.toLowerCase() === comp.name.toLowerCase()
-                        const count = tagCounts[comp.name] || 0
+                        const count = companyCounts[comp.name] ?? companyCounts[comp.id] ?? tagCounts[comp.name] ?? 0
                         return (
                           <button
                             key={comp.id}

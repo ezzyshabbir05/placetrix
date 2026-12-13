@@ -3,8 +3,8 @@ import { getUserProfile } from "@/lib/supabase/profile"
 import { redirect, notFound } from "next/navigation"
 import { ProblemWorkspaceWrapper } from "./ProblemWorkspaceWrapper"
 import { getCachedGlobalProblemsList } from "../../actions"
-import { getTrackById } from "../../_constants/tracks"
-import { COMPANY_CATALOG, isProblemAskedAtCompany } from "../../_constants/companies"
+import { getTrackById, resolveTrackProblems } from "../../_constants/tracks"
+import { COMPANY_CATALOG, isProblemAskedAtCompany, sortCompanyProblems } from "../../_constants/companies"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -92,9 +92,7 @@ export default async function ProblemPage({
   if (trackParam) {
     const track = getTrackById(trackParam)
     if (track) {
-      const trackProblemList = track.problemNumbers
-        .map((num) => allProblems.find((p: any) => p.number === num))
-        .filter(Boolean) as any[]
+      const trackProblemList = resolveTrackProblems(track, allProblems) as any[]
       const trackIndex = trackProblemList.findIndex((p: any) => p.id === id)
       if (trackIndex > 0) {
         prevProblemId = trackProblemList[trackIndex - 1].id
@@ -114,9 +112,10 @@ export default async function ProblemPage({
   } else if (companyParam) {
     const company = COMPANY_CATALOG.find((c) => c.id === companyParam || c.slug === companyParam)
     if (company) {
-      const companyProblemList = allProblems.filter((p: any) =>
-        isProblemAskedAtCompany(p, company.id)
-      )
+      const companyProblemList = sortCompanyProblems(
+        company.id,
+        allProblems.filter((p: any) => isProblemAskedAtCompany(p, company.id))
+      ) as any[]
       const companyIndex = companyProblemList.findIndex((p: any) => p.id === id)
       if (companyIndex > 0) {
         prevProblemId = companyProblemList[companyIndex - 1].id

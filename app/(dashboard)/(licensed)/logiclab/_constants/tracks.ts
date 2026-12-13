@@ -1,138 +1,299 @@
 export interface PrepTrack {
   id: string;
-  slug: string;
   title: string;
+  slug: string;
   subtitle: string;
   description: string;
-  targetCompanies: string[];
   targetRole: string;
-  badgeColor: {
-    border: string;
-    bg: string;
-    text: string;
-    accent: string;
-    ring: string;
-    progressBar: string;
-  };
+  targetCompanies: string[];
+  difficultyFocus: "Easy-Heavy" | "Mixed" | "Medium-Hard";
+  badgeText: string;
+  estimatedHours: number;
+  iconName: "Award" | "Briefcase" | "Cpu" | "Layers" | "Code2" | "Grid" | "ArrowLeftRight" | "Zap";
   problemNumbers: number[];
+  /** Topic tags used to automatically include newly added problems (#126+) matching this track */
+  topicTags?: string[];
+  /** Maximum difficulty permitted when auto-including new problems beyond the curated catalog */
+  autoSyncMaxDifficulty?: "Easy" | "Medium" | "Hard";
+  /** Problem numbers explicitly kept out of topic auto-sync */
+  excludeNumbers?: number[];
 }
+
+export const CURATED_MAX_PROBLEM_NUMBER = 125;
 
 export const PREP_TRACKS: PrepTrack[] = [
   {
     id: "campus-recruitment-foundations",
+    title: "Campus Placement Foundations",
     slug: "campus-recruitment-foundations",
-    title: "Campus Recruitment Essentials 30",
-    subtitle: "Foundational arrays, strings, math & hashing for high-volume recruitment exams",
-    description: "Curated specifically for TCS Digital & Ninja, Infosys DSE & SP, Cognizant GenC Next, Accenture ASE, and Wipro Turbo coding rounds.",
-    targetCompanies: ["TCS", "Infosys", "Cognizant", "Accenture", "Wipro"],
-    targetRole: "TCS Digital / Ninja • Infosys Specialist Programmer • GenC Next",
-    badgeColor: {
-      border: "border-purple-500/30 dark:border-purple-500/40",
-      bg: "bg-purple-500/5 dark:bg-purple-500/10",
-      text: "text-purple-700 dark:text-purple-300",
-      accent: "bg-purple-500",
-      ring: "focus-visible:ring-purple-500/30",
-      progressBar: "bg-purple-600 dark:bg-purple-400",
-    },
-    problemNumbers: [1, 2, 5, 6, 10, 11, 13, 14, 15, 17, 18, 22, 24, 25, 26, 27, 28, 31, 32, 41, 42, 63, 64, 65, 66, 67, 68, 70, 74, 77],
+    subtitle: "32 Essential Warmups & Service Drive Patterns",
+    description:
+      "Essential arrays, strings, hashing, bit basics, and real-world campus coding scenarios tailored for TCS NQT/Digital, Infosys, Cognizant, Wipro, and Accenture drives.",
+    targetRole: "Campus Hiring • TCS NQT, Infosys & Service Drives",
+    targetCompanies: ["TCS", "Infosys", "Wipro", "Cognizant", "Accenture"],
+    difficultyFocus: "Easy-Heavy",
+    badgeText: "Campus Starter",
+    estimatedHours: 14,
+    iconName: "Award",
+    problemNumbers: [
+      28, 1, 6, 24, 27, 32, 14, 13, 11, 26,
+      77, 15, 25, 18, 41, 42, 78, 74, 5, 22,
+      101, 105, 106, 111, 112, 116, 117, 120,
+      16, 49, 102, 113,
+    ],
+    topicTags: ["Simulation", "TCS", "Infosys", "Wipro", "Cognizant", "Accenture"],
+    autoSyncMaxDifficulty: "Easy",
   },
   {
     id: "product-sde1-core-interview",
+    title: "Product SDE-1 Blind Essentials",
     slug: "product-sde1-core-interview",
-    title: "Product SDE-1 High-Frequency 40",
-    subtitle: "The algorithmic patterns and benchmark questions asked at Tier-1 tech",
-    description: "High-yield interview favorites covering two pointers, sliding windows, interval scheduling, matrix transformations, and monotonic structures.",
-    targetCompanies: ["Amazon", "Google", "Microsoft", "Meta", "Uber", "Flipkart"],
-    targetRole: "Amazon SDE-1 • Google L3 • Microsoft SDE • Uber Software Engineer",
-    badgeColor: {
-      border: "border-amber-500/30 dark:border-amber-500/40",
-      bg: "bg-amber-500/5 dark:bg-amber-500/10",
-      text: "text-amber-700 dark:text-amber-300",
-      accent: "bg-amber-500",
-      ring: "focus-visible:ring-amber-500/30",
-      progressBar: "bg-amber-500 dark:bg-amber-400",
-    },
-    problemNumbers: [3, 4, 7, 8, 9, 12, 16, 19, 20, 21, 23, 29, 30, 33, 34, 35, 37, 39, 40, 45, 46, 47, 49, 61, 62, 72, 73, 76, 81, 82, 83, 86, 89, 90, 93, 97, 98, 18, 28, 5],
+    subtitle: "36 High-Yield Interview Classics in Progressive Order",
+    description:
+      "High-signal interview classics across Amazon, Google, Microsoft, Meta, and Flipkart — structured cleanly from foundational warmups through core patterns and Hard capstones.",
+    targetRole: "Product SDE-1 • Tier-1 & Unicorn Rounds",
+    targetCompanies: ["Amazon", "Google", "Microsoft", "Meta", "Flipkart"],
+    difficultyFocus: "Mixed",
+    badgeText: "Interview Standard",
+    estimatedHours: 24,
+    iconName: "Briefcase",
+    problemNumbers: [
+      28, 5, 18, 22,
+      19, 3, 16, 35, 49, 61,
+      8, 33, 21, 34, 97,
+      30, 4, 39, 37, 40, 103, 29,
+      43, 44, 48, 51, 52, 54, 57, 59,
+      9, 46, 47, 81, 86, 90,
+    ],
   },
   {
     id: "dynamic-programming-mastery",
+    title: "Dynamic Programming Mastery",
     slug: "dynamic-programming-mastery",
-    title: "Dynamic Programming Zero-to-Hero",
-    subtitle: "From 1D state transitions to 2D grids, knapsack variants & longest palindromes",
-    description: "Systematically eliminate your fear of DP. Progress smoothly from basic memoization through classic interval, decision-tree, and grid-path formulations.",
-    targetCompanies: ["Google", "Amazon", "Microsoft", "Goldman Sachs", "Atlassian"],
-    targetRole: "Quant / FinTech SDE • Core Algorithms Specialist",
-    badgeColor: {
-      border: "border-blue-500/30 dark:border-blue-500/40",
-      bg: "bg-blue-500/5 dark:bg-blue-500/10",
-      text: "text-blue-700 dark:text-blue-300",
-      accent: "bg-blue-500",
-      ring: "focus-visible:ring-blue-500/30",
-      progressBar: "bg-blue-600 dark:bg-blue-400",
-    },
-    problemNumbers: [5, 16, 22, 29, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 69, 87, 95, 97],
+    subtitle: "25 Pure State-Transition, Grid, Knapsack & String DP Problems",
+    description:
+      "Complete progression from 1D state transitions (Climbing Stairs, House Robber, Coin Change) to 2D grids, 0/1 Knapsack, string DP, and Hard optimization rounds.",
+    targetRole: "Online Assessments & Product SDE-1/2",
+    targetCompanies: ["Google", "Amazon", "Microsoft", "Goldman Sachs", "Flipkart"],
+    difficultyFocus: "Medium-Hard",
+    badgeText: "High Yield DP",
+    estimatedHours: 22,
+    iconName: "Cpu",
+    problemNumbers: [
+      22, 5, 50, 69,
+      16, 57, 118, 51, 121, 52, 60, 55, 124, 59, 97,
+      54, 56, 119,
+      104, 110, 122, 123, 53, 125, 95,
+    ],
+    topicTags: ["Dynamic Programming", "Knapsack"],
+    excludeNumbers: [29, 58, 87],
   },
   {
     id: "strings-sliding-window-deep-dive",
+    title: "Strings & Sliding Window",
     slug: "strings-sliding-window-deep-dive",
-    title: "Strings & Sliding Window Deep Dive",
-    subtitle: "Window expansion, contraction, hash frequencies & anagram groups",
-    description: "Master the sliding window technique, character frequency maps, palindrome invariants, and substring parsing asked in live screen interviews.",
-    targetCompanies: ["Amazon", "Microsoft", "Meta", "Adobe", "Salesforce"],
-    targetRole: "Full-Stack & Frontend Engineer • Core Problem Solving",
-    badgeColor: {
-      border: "border-emerald-500/30 dark:border-emerald-500/40",
-      bg: "bg-emerald-500/5 dark:bg-emerald-500/10",
-      text: "text-emerald-700 dark:text-emerald-300",
-      accent: "bg-emerald-500",
-      ring: "focus-visible:ring-emerald-500/30",
-      progressBar: "bg-emerald-600 dark:bg-emerald-400",
-    },
-    problemNumbers: [15, 17, 18, 21, 25, 34, 41, 42, 63, 67, 71, 75, 78, 80, 90, 94, 98, 99],
-  },
-  {
-    id: "backtracking-recursion-essentials",
-    slug: "backtracking-recursion-essentials",
-    title: "Backtracking & Recursion Patterns",
-    subtitle: "State-space trees, subset generation, permutations & grid traversals",
-    description: "Learn the mental models behind recursive decision branches, prune conditions, backtracking state restorations, and constraint satisfaction.",
-    targetCompanies: ["Google", "Microsoft", "Amazon", "Oracle", "Cisco"],
-    targetRole: "Tier-1 Product SDE • Systems & Algorithms",
-    badgeColor: {
-      border: "border-rose-500/30 dark:border-rose-500/40",
-      bg: "bg-rose-500/5 dark:bg-rose-500/10",
-      text: "text-rose-700 dark:text-rose-300",
-      accent: "bg-rose-500",
-      ring: "focus-visible:ring-rose-500/30",
-      progressBar: "bg-rose-600 dark:bg-rose-400",
-    },
-    problemNumbers: [38, 40, 43, 44, 48, 74, 84, 85, 87, 91],
+    subtitle: "24 Substring, Anagram, Palindrome & Monotonic Window Problems",
+    description:
+      "Master character frequency maps, palindrome patterns, substring matching, and fixed/variable sliding windows — from basics to Minimum Window Substring.",
+    targetRole: "Coding Screening & Technical Phone Screens",
+    targetCompanies: ["Meta", "Amazon", "Google", "Uber", "Microsoft"],
+    difficultyFocus: "Mixed",
+    badgeText: "Pattern Focus",
+    estimatedHours: 16,
+    iconName: "Code2",
+    problemNumbers: [
+      63, 15, 75, 25, 67, 71, 80, 78, 42, 99, 120, 72,
+      21, 114, 108, 34, 97, 98, 94, 96, 100, 102,
+      81, 90,
+    ],
+    topicTags: ["Sliding Window", "String Matching", "String"],
+    excludeNumbers: [18, 41],
   },
   {
     id: "binary-search-matrix-mastery",
+    title: "Binary Search & Matrix",
     slug: "binary-search-matrix-mastery",
-    title: "Binary Search & Matrix Mastery",
-    subtitle: "Rotated array pivots, answer spaces, and 2D grid searches",
-    description: "Conquer O(log N) divide-and-conquer algorithms, condition boundaries, search in rotated sorted arrays, and 2D row/column ordered matrices.",
-    targetCompanies: ["Google", "Amazon", "Bloomberg", "Morgan Stanley"],
-    targetRole: "High-Frequency Trading & Tier-1 Backend Engineer",
-    badgeColor: {
-      border: "border-cyan-500/30 dark:border-cyan-500/40",
-      bg: "bg-cyan-500/5 dark:bg-cyan-500/10",
-      text: "text-cyan-700 dark:text-cyan-300",
-      accent: "bg-cyan-500",
-      ring: "focus-visible:ring-cyan-500/30",
-      progressBar: "bg-cyan-600 dark:bg-cyan-400",
-    },
-    problemNumbers: [4, 7, 11, 12, 20, 23, 26, 30, 35, 37, 39, 45, 46, 68, 93],
+    subtitle: "22 Rotated Search, Answer-Space Binary Search & 2D Grid Problems",
+    description:
+      "Sharpen boundary precision on rotated arrays, search-on-answer problems, 2D matrix traversal, BFS grid flood-fills, and path navigation.",
+    targetRole: "Algorithmic Speed & Grid Interviews",
+    targetCompanies: ["Google", "Amazon", "Microsoft", "Uber", "Adobe"],
+    difficultyFocus: "Mixed",
+    badgeText: "O(log N) & 2D",
+    estimatedHours: 15,
+    iconName: "Grid",
+    problemNumbers: [
+      11, 26, 68, 65,
+      23, 4, 12, 20, 7, 30, 39, 73,
+      37, 45, 76, 93, 40, 103, 119,
+      46, 110, 125,
+    ],
+    topicTags: ["Binary Search", "Matrix"],
+    excludeNumbers: [35],
+  },
+  {
+    id: "two-pointers-intervals-sorting",
+    title: "Two Pointers, Arrays & Sorting",
+    slug: "two-pointers-intervals-sorting",
+    subtitle: "21 Partitioning, k-Sum, Intervals, Prefix Sum & Quickselect",
+    description:
+      "Partitioning, k-Sum narrowing, interval merging, prefix/suffix products, quickselect, and cyclic sorting tricks frequently tested in first coding rounds.",
+    targetRole: "Screening Rounds & Core Problem Solving",
+    targetCompanies: ["Amazon", "Google", "Meta", "Flipkart", "Adobe"],
+    difficultyFocus: "Mixed",
+    badgeText: "Core Patterns",
+    estimatedHours: 15,
+    iconName: "ArrowLeftRight",
+    problemNumbers: [
+      24, 64, 66, 63, 77, 10, 111,
+      23, 8, 33, 82, 83, 49, 35, 19, 3, 61, 62, 89,
+      9, 47,
+    ],
+    topicTags: ["Two Pointers", "Sorting", "Prefix Sum", "Union Find"],
+  },
+  {
+    id: "backtracking-recursion-essentials",
+    title: "Backtracking & Recursion",
+    slug: "backtracking-recursion-essentials",
+    subtitle: "9 Decision-Tree, Subset, Permutation & Constraint Pruning Problems",
+    description:
+      "Build clean recursive decision trees and state pruning for subsets, permutations, combination search, grid word matching, N-Queens, and Sudoku Solver.",
+    targetRole: "Deep Algorithmic & Product Rounds",
+    targetCompanies: ["Google", "Amazon", "Meta", "Uber", "Microsoft"],
+    difficultyFocus: "Medium-Hard",
+    badgeText: "State Space",
+    estimatedHours: 10,
+    iconName: "Layers",
+    problemNumbers: [48, 43, 44, 87, 84, 38, 89, 85, 91],
+    topicTags: ["Backtracking", "Recursion"],
+    excludeNumbers: [40, 74],
+  },
+  {
+    id: "stacks-queues-bit-greedy",
+    title: "Stacks, Queues, Greedy & Bits",
+    slug: "stacks-queues-bit-greedy",
+    subtitle: "19 Monotonic Stacks, Deque Windows, Greedy & Bitwise Identities",
+    description:
+      "Monotonic stacks & deques, queue simulations, greedy jump decisions, and bitwise XOR/masking identities essential for time-constrained rounds.",
+    targetRole: "Online Assessments & Fast Coding Rounds",
+    targetCompanies: ["Amazon", "Google", "Microsoft", "Goldman Sachs", "TCS"],
+    difficultyFocus: "Mixed",
+    badgeText: "Toolkit Track",
+    estimatedHours: 14,
+    iconName: "Zap",
+    problemNumbers: [
+      18, 107, 117, 78, 1, 14, 50, 74, 79, 70, 116,
+      29, 58, 109, 113,
+      81, 86, 95, 115,
+    ],
+    topicTags: ["Stack", "Monotonic Stack", "Queue", "Monotonic Deque", "Greedy", "Bit Manipulation"],
   },
 ];
+
+const DIFFICULTY_RANK: Record<string, number> = {
+  Easy: 0,
+  Medium: 1,
+  Hard: 2,
+};
+
+export interface TrackProblemMinimal {
+  id?: string;
+  number?: number | null;
+  title?: string;
+  difficulty?: string | null;
+  tags?: string[] | null;
+}
 
 export function getTrackById(id: string): PrepTrack | undefined {
   return PREP_TRACKS.find((t) => t.id === id || t.slug === id);
 }
 
-export function isProblemInTrack(problemNumber: number, trackId: string): boolean {
+/**
+ * Resolves the ordered list of problem numbers for a track.
+ * Preserves the hand-curated sequence for catalog problems (#1..#125) and
+ * automatically includes newly created problems (#126+) whose tags match the track.
+ */
+export function resolveTrackProblemNumbers(
+  track: PrepTrack,
+  allProblems?: TrackProblemMinimal[]
+): number[] {
+  if (!allProblems || allProblems.length === 0) {
+    return track.problemNumbers;
+  }
+
+  const byNumber = new Map<number, TrackProblemMinimal>();
+  for (const p of allProblems) {
+    if (typeof p.number === "number") {
+      byNumber.set(p.number, p);
+    }
+  }
+
+  const curated = track.problemNumbers.filter((num) => byNumber.has(num));
+  const seen = new Set<number>(curated);
+  const excluded = new Set<number>(track.excludeNumbers || []);
+
+  if (!track.topicTags || track.topicTags.length === 0) {
+    return curated;
+  }
+
+  const normalizedTopics = new Set(track.topicTags.map((t) => t.toLowerCase()));
+  const maxRank =
+    track.autoSyncMaxDifficulty != null ? (DIFFICULTY_RANK[track.autoSyncMaxDifficulty] ?? 2) : 2;
+
+  const extraProblems: TrackProblemMinimal[] = [];
+  for (const p of allProblems) {
+    const num = p.number;
+    if (typeof num !== "number") continue;
+    if (num <= CURATED_MAX_PROBLEM_NUMBER) continue;
+    if (seen.has(num) || excluded.has(num)) continue;
+
+    const diffRank = DIFFICULTY_RANK[p.difficulty || "Hard"] ?? 2;
+    if (diffRank > maxRank) continue;
+
+    const tags = p.tags || [];
+    if (tags.some((t) => normalizedTopics.has(t.toLowerCase()))) {
+      extraProblems.push(p);
+      seen.add(num);
+    }
+  }
+
+  extraProblems.sort((a, b) => {
+    const diffDiff =
+      (DIFFICULTY_RANK[a.difficulty || "Hard"] ?? 2) -
+      (DIFFICULTY_RANK[b.difficulty || "Hard"] ?? 2);
+    if (diffDiff !== 0) return diffDiff;
+    return (a.number || 0) - (b.number || 0);
+  });
+
+  return [...curated, ...extraProblems.map((p) => p.number as number)];
+}
+
+/**
+ * Resolves ordered problem objects for a track from an arbitrary problem list.
+ */
+export function resolveTrackProblems<T extends TrackProblemMinimal>(
+  track: PrepTrack,
+  allProblems: T[]
+): T[] {
+  const byNumber = new Map<number, T>();
+  for (const p of allProblems) {
+    if (typeof p.number === "number") {
+      byNumber.set(p.number, p);
+    }
+  }
+  const numbers = resolveTrackProblemNumbers(track, allProblems);
+  return numbers.map((n) => byNumber.get(n)).filter((p): p is T => !!p);
+}
+
+export function isProblemInTrack(
+  problemNumber: number,
+  trackId: string,
+  allProblems?: TrackProblemMinimal[]
+): boolean {
   const track = getTrackById(trackId);
-  return track ? track.problemNumbers.includes(problemNumber) : false;
+  if (!track) return false;
+  if (allProblems && allProblems.length > 0) {
+    return resolveTrackProblemNumbers(track, allProblems).includes(problemNumber);
+  }
+  return track.problemNumbers.includes(problemNumber);
 }

@@ -86,12 +86,12 @@ export const getCachedGlobalProblemsList = unstable_cache(
     const adminSupabase = createAdminClient();
     const { data: problems } = await (adminSupabase as any)
       .from("logiclab_problems")
-      .select("id, number, title, difficulty, created_at")
+      .select("id, number, title, difficulty, tags, created_at")
       .order("number", { ascending: true });
 
     return (problems as any[]) || [];
   },
-  ["global-problems-list-cache-v1"],
+  ["global-problems-list-cache-v2"],
   { revalidate: 3600, tags: ["global-problems"] }
 );
 

@@ -68,7 +68,11 @@ export function DescriptionTab({
           {/* Company Badges & Topic Badges */}
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {companyBadges.map((badge) => (
-              <CompanyBadge key={badge.company.id} company={badge.company} />
+              <CompanyBadge
+                key={badge.company.id}
+                company={badge.company}
+                frequency={badge.frequency}
+              />
             ))}
 
             {topicTags.map((tag: string, i: number) => (

@@ -250,7 +250,11 @@ export function ProblemWorkspaceClient({
   }, [execution.submitResult]);
 
   // Problem List Drawer Hook
-  const problemListHook = useProblemList({ userId });
+  const problemListHook = useProblemList({
+    userId,
+    trackId: trackContext?.id,
+    companyId: companyContext?.id,
+  });
 
   // Keyboard Shortcuts Hook
   const shortcuts = useWorkspaceShortcuts({
@@ -677,6 +681,7 @@ export function ProblemWorkspaceClient({
         open={problemListHook.isProblemListOpen}
         onOpenChange={problemListHook.setIsProblemListOpen}
         currentProblemId={problem.id}
+        contextLabel={trackContext?.title || companyContext?.name}
         problemList={problemListHook.problemList}
         totalCount={problemListHook.totalProblemsCount}
         searchQuery={problemListHook.searchQuery}

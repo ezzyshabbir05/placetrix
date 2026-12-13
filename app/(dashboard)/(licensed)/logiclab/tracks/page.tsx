@@ -2,7 +2,7 @@ import { createClient as createServerClient } from "@/lib/supabase/server";
 import { getUserProfile } from "@/lib/supabase/profile";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { PREP_TRACKS } from "../_constants/tracks";
+import { PREP_TRACKS, resolveTrackProblemNumbers } from "../_constants/tracks";
 import { ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
 import {
   Card,
@@ -29,11 +29,23 @@ export default async function LogicLabTracksPage() {
 
   const supabase = (await createServerClient()) as any;
 
-  // Fetch candidate's solved problem numbers to compute real progress
-  const { data: userSolvedData } = await supabase
-    .from("logiclab_user_solved_problems")
-    .select("logiclab_problems!inner(number)")
-    .eq("user_id", profile.id);
+  // Fetch candidate's solved problem numbers & problem metadata in parallel
+  const [{ data: userSolvedData }, { data: allProblems }] = await Promise.all([
+    supabase
+      .from("logiclab_user_solved_problems")
+      .select("logiclab_problems!inner(number)")
+      .eq("user_id", profile.id),
+    supabase
+      .from("logiclab_problems")
+      .select("number, difficulty, tags"),
+  ]);
+
+  const problemDifficultyByNumber = new Map<number, string>();
+  for (const p of allProblems || []) {
+    if (typeof p.number === "number" && p.difficulty) {
+      problemDifficultyByNumber.set(p.number, p.difficulty);
+    }
+  }
 
   const solvedSet = new Set<number>(
     (userSolvedData || [])
@@ -74,10 +86,14 @@ export default async function LogicLabTracksPage() {
       {/* Clean Modern Structured Cards Grid using Shadcn Card */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {PREP_TRACKS.map((track) => {
-          const total = track.problemNumbers.length;
-          const solved = track.problemNumbers.filter((n) => solvedSet.has(n)).length;
-          const pct = Math.round((solved / total) * 100);
+          const trackNumbers = resolveTrackProblemNumbers(track, allProblems || []);
+          const total = trackNumbers.length;
+          const solved = trackNumbers.filter((n) => solvedSet.has(n)).length;
+          const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
           const isComplete = solved === total && total > 0;
+          const easyCount = trackNumbers.filter((n) => problemDifficultyByNumber.get(n) === "Easy").length;
+          const mediumCount = trackNumbers.filter((n) => problemDifficultyByNumber.get(n) === "Medium").length;
+          const hardCount = trackNumbers.filter((n) => problemDifficultyByNumber.get(n) === "Hard").length;
 
           return (
             <Card
@@ -87,9 +103,14 @@ export default async function LogicLabTracksPage() {
               {/* Header & Meta */}
               <CardHeader className="gap-2.5 pb-0">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono text-muted-foreground font-medium">
-                    {total} Problems
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-mono text-muted-foreground font-medium">
+                      {total} Problems
+                    </span>
+                    <span className="text-[10px] font-mono text-muted-foreground/75">
+                      • {easyCount}E / {mediumCount}M / {hardCount}H
+                    </span>
+                  </div>
                   {isComplete ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full">
                       <CheckCircle2 className="size-3" /> Completed

@@ -30,6 +30,7 @@ interface ProblemListDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   currentProblemId: string;
+  contextLabel?: string;
   problemList: any[];
   totalCount: number;
   searchQuery: string;
@@ -48,6 +49,7 @@ export function ProblemListDrawer({
   open,
   onOpenChange,
   currentProblemId,
+  contextLabel,
   problemList,
   totalCount,
   searchQuery,
@@ -68,9 +70,18 @@ export function ProblemListDrawer({
         showCloseButton={true}
         className={cn("w-[340px] sm:max-w-[340px] p-0 flex flex-col gap-0 border-r")}
       >
-        <SheetHeader className="border-b px-4 py-3 shrink-0 flex flex-row items-center justify-between space-y-0 pr-8">
-          <SheetTitle className="font-bold text-base">Problem List</SheetTitle>
-          <Badge variant="secondary" className="text-xs font-semibold tracking-wide">
+        <SheetHeader className="border-b px-4 py-3 shrink-0 flex flex-row items-center justify-between gap-2 space-y-0 pr-10">
+          <div className="min-w-0">
+            <SheetTitle className="font-bold text-base truncate">
+              {contextLabel ? contextLabel : "Problem List"}
+            </SheetTitle>
+            {contextLabel && (
+              <p className="text-[11px] text-muted-foreground truncate">
+                Curated Problem List
+              </p>
+            )}
+          </div>
+          <Badge variant="secondary" className="text-xs font-semibold tracking-wide shrink-0">
             {totalCount} Problems
           </Badge>
           <SheetDescription className="sr-only">Browse and search problems</SheetDescription>
@@ -147,17 +158,22 @@ export function ProblemListDrawer({
                           onOpenChange(false);
                         }}
                         className={cn(
-                          "cursor-pointer rounded-lg px-2.5 py-2 select-none justify-between transition-colors",
+                          "cursor-pointer flex-nowrap rounded-lg px-2.5 py-2 select-none justify-between gap-2 transition-colors",
                           isActive && "bg-muted font-semibold border-l-2 border-primary"
                         )}
                       >
-                        <ItemContent className="flex items-center gap-2 min-w-0 pr-2">
+                        <ItemContent className="flex-row items-center gap-2 min-w-0 flex-1 pr-1">
                           {p.isSolved ? (
                             <IconCheck className="size-4 text-emerald-500 shrink-0" />
                           ) : (
-                            <span className="size-4 shrink-0" />
+                            <span className="size-4 shrink-0 inline-block" aria-hidden="true" />
                           )}
-                          <ItemTitle className={cn("text-xs truncate", isActive ? "font-bold text-foreground" : "font-medium text-foreground/90")}>
+                          <ItemTitle
+                            className={cn(
+                              "block w-full min-w-0 truncate text-xs",
+                              isActive ? "font-bold text-foreground" : "font-medium text-foreground/90"
+                            )}
+                          >
                             {p.number ? `${p.number}. ` : ""}{p.title}
                           </ItemTitle>
                         </ItemContent>

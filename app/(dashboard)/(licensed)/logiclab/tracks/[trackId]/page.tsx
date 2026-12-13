@@ -2,17 +2,18 @@ import { createClient as createServerClient } from "@/lib/supabase/server";
 import { getUserProfile } from "@/lib/supabase/profile";
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
-import { getTrackById } from "../../_constants/tracks";
+import { getTrackById, resolveTrackProblems } from "../../_constants/tracks";
 import { getProblemCompanyBadges, isCompanyTag } from "../../_constants/companies";
 import {
   ArrowLeft,
-  ArrowRight,
   CheckCircle2,
-  CircleCheck,
-  CircleDot,
   Play,
 } from "lucide-react";
 import { Card, CardTitle, CardDescription } from "@/components/ui/card";
+import {
+  TrackProblemListClient,
+  type TrackProblemItem,
+} from "../../_components/TrackProblemListClient";
 
 export async function generateMetadata({
   params,
@@ -45,27 +46,12 @@ export default async function TrackDetailPage({
 
   const supabase = (await createServerClient()) as any;
 
-  // 1. Fetch the track's problems
+  // 1. Fetch problems and resolve track curriculum dynamically (preserving curated order + topic auto-sync)
   const { data: rawProblems } = await supabase
     .from("logiclab_problems")
-    .select("id, number, title, difficulty, tags")
-    .in("number", track.problemNumbers);
+    .select("id, number, title, difficulty, tags");
 
-  const problemMap = new Map<number, any>();
-  (rawProblems || []).forEach((p: any) => {
-    if (typeof p.number === "number") {
-      problemMap.set(p.number, p);
-    }
-  });
-
-  // Preserve the track's defined sequential order
-  const orderedProblems: any[] = [];
-  for (const num of track.problemNumbers) {
-    const found = problemMap.get(num);
-    if (found) {
-      orderedProblems.push(found);
-    }
-  }
+  const orderedProblems: any[] = resolveTrackProblems(track, rawProblems || []);
 
   const problemIds = orderedProblems.map((p) => p.id);
 
@@ -188,93 +174,31 @@ export default async function TrackDetailPage({
         <h2 className="text-sm font-semibold tracking-tight text-foreground">
           Curriculum Sequence
         </h2>
-        <span className="text-xs text-muted-foreground font-mono">
-          {orderedProblems.length} Problems in sequence
-        </span>
       </div>
 
-      {/* Clean Structured Problem List */}
-      <div className="flex flex-col gap-1.5">
-        {orderedProblems.map((problem, index) => {
+      {/* Filterable Structured Problem List */}
+      <TrackProblemListClient
+        trackId={track.id}
+        problems={orderedProblems.map((problem, index): TrackProblemItem => {
           const isSolved = solvedIdSet.has(problem.id);
           const isAttempted = attemptedIdSet.has(problem.id);
           const companyBadges = getProblemCompanyBadges(problem);
-          const topCompany = companyBadges[0];
-          const topic = (problem.tags || []).find((t: string) => !isCompanyTag(t));
+          const topicTags = (problem.tags || []).filter((t: string) => !isCompanyTag(t));
 
-          return (
-            <Link
-              key={problem.id}
-              href={`/logiclab/problems/${problem.id}?track=${track.id}`}
-              className="group flex items-center justify-between gap-3 px-4 py-3 rounded-lg border border-border/60 bg-card hover:border-foreground/30 hover:bg-muted/30 transition-all select-none"
-            >
-              {/* Left: Step Index & Status & Title */}
-              <div className="flex items-center gap-3.5 min-w-0">
-                {/* Track Step Number */}
-                <span className="text-xs font-mono text-muted-foreground/60 w-5 text-center shrink-0">
-                  {index + 1}
-                </span>
-
-                {/* Solved / Attempted Status Icon */}
-                <div className="shrink-0 flex items-center justify-center w-5">
-                  {isSolved ? (
-                    <CircleCheck className="size-4 text-emerald-500" />
-                  ) : isAttempted ? (
-                    <CircleDot className="size-4 text-amber-500" />
-                  ) : (
-                    <div className="size-3.5 rounded-full border-2 border-muted-foreground/40" />
-                  )}
-                </div>
-
-                {/* Problem # and Title */}
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="text-xs font-mono text-muted-foreground shrink-0">
-                    #{problem.number}
-                  </span>
-                  <span className="text-xs sm:text-sm font-medium text-foreground group-hover:text-foreground truncate">
-                    {problem.title}
-                  </span>
-                </div>
-              </div>
-
-              {/* Right: Difficulty, Tag & Action */}
-              <div className="flex items-center gap-3 shrink-0">
-                {/* Difficulty Text */}
-                <span
-                  className={
-                    problem.difficulty === "Easy"
-                      ? "text-xs font-semibold text-emerald-500"
-                      : problem.difficulty === "Medium"
-                      ? "text-xs font-semibold text-amber-500"
-                      : "text-xs font-semibold text-rose-500"
-                  }
-                >
-                  {problem.difficulty}
-                </span>
-
-                {/* Single Clean Tag */}
-                {topCompany ? (
-                  <span className="hidden sm:inline-block text-[10px] font-mono text-muted-foreground bg-muted/40 border border-border/50 px-2 py-0.5 rounded">
-                    {topCompany.company.name}
-                  </span>
-                ) : topic ? (
-                  <span className="hidden sm:inline-block text-[10px] font-mono text-muted-foreground/75 px-1.5 py-0.5">
-                    {topic}
-                  </span>
-                ) : null}
-
-                {/* Clean Solve Arrow */}
-                <div className="flex items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground pl-1">
-                  <span className="hidden md:inline text-[11px] font-medium">
-                    {isSolved ? "Review" : "Solve"}
-                  </span>
-                  <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                </div>
-              </div>
-            </Link>
-          );
+          return {
+            id: problem.id,
+            number: problem.number ?? null,
+            title: problem.title,
+            difficulty: problem.difficulty || "Medium",
+            stepIndex: index + 1,
+            status: isSolved ? "solved" : isAttempted ? "attempted" : "unsolved",
+            topCompanyName: companyBadges[0]?.company.name || null,
+            primaryTopic: topicTags[0] || null,
+            companyNames: companyBadges.map((b) => b.company.name),
+            topicTags,
+          };
         })}
-      </div>
+      />
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { createClient } from "@/lib/supabase/client"
 import { computeStreaksFromDates, getISTDateString, getISTTodayAndYesterday, shiftISTDateStr } from "@/lib/logiclab/streak"
+import { COMPANY_CATALOG, getCompanyByTag, isProblemAskedAtCompany } from "@/app/(dashboard)/(licensed)/logiclab/_constants/companies"
+import { PREP_TRACKS, resolveTrackProblemNumbers } from "@/app/(dashboard)/(licensed)/logiclab/_constants/tracks"
 import type { CalendarCell } from "@/app/(dashboard)/(licensed)/logiclab/_components/LogicLabStatsCards"
 
 export interface Problem {
@@ -28,6 +30,8 @@ export interface LogicLabDashboardData {
   }
   allTags: string[]
   tagCounts: Record<string, number>
+  companyCounts?: Record<string, number>
+  trackProblemNumbers?: Record<string, number[]>
   streakStats: {
     currentStreak: number
     maxStreak: number
@@ -66,10 +70,11 @@ export async function fetchProblemsDirectClient({
   sortBy?: string
 }): Promise<{ problems: Problem[]; hasMore: boolean; totalCount: number }> {
   const supabase = createClient() as any
-  const effectiveTag = tag !== "All" ? tag : (company !== "All" ? company : "All")
+  const hasCompanyFilter = Boolean(company && company !== "All")
+  const hasTrackFilter = Boolean(trackNumbers && trackNumbers.length > 0)
 
-  // Fast RPC path
-  if ((!trackNumbers || trackNumbers.length === 0) && (tag === "All" || company === "All")) {
+  // Fast RPC path (used whenever neither a curated Track nor curated Company filter is active)
+  if (!hasTrackFilter && !hasCompanyFilter) {
     const { data, error } = await supabase.rpc("get_paginated_problems", {
       p_user_id: userId || null,
       p_limit: limit,
@@ -77,7 +82,7 @@ export async function fetchProblemsDirectClient({
       p_search: search,
       p_tab: tab,
       p_difficulty: difficulty,
-      p_tag: effectiveTag,
+      p_tag: tag !== "All" ? tag : "All",
       p_sort_by: sortBy,
     })
 
@@ -88,7 +93,7 @@ export async function fetchProblemsDirectClient({
     }
   }
 
-  // Fallback direct query (e.g. for track problem numbers or combinations)
+  // Fallback / unified query for tracks, curated company sets, or combined filters
   let query = supabase
     .from("logiclab_problems")
     .select("id, number, title, difficulty, tags, created_at")
@@ -105,13 +110,19 @@ export async function fetchProblemsDirectClient({
   if (tag && tag !== "All") {
     query = query.contains("tags", [tag])
   }
-  if (company && company !== "All") {
-    query = query.contains("tags", [company])
-  }
 
   query = query.order("number", { ascending: sortBy !== "number-desc" })
 
-  const { data: rawProblems, error: fallErr } = await query
+  const [{ data: rawProblems, error: fallErr }, solvedRes, attemptedRes, statsRes] = await Promise.all([
+    query,
+    userId
+      ? supabase.from("logiclab_user_solved_problems").select("problem_id").eq("user_id", userId)
+      : Promise.resolve({ data: [] }),
+    userId
+      ? supabase.from("logiclab_problem_submissions").select("problem_id").eq("user_id", userId)
+      : Promise.resolve({ data: [] }),
+    supabase.from("logiclab_problem_stats").select("problem_id, accepted_submissions, total_submissions"),
+  ])
 
   if (fallErr || !rawProblems) {
     console.error("[fetchProblemsDirectClient] Fallback error:", fallErr)
@@ -120,38 +131,101 @@ export async function fetchProblemsDirectClient({
 
   let filteredProblems = rawProblems
 
-  if (tab !== "all" && userId) {
-    if (tab === "solved" || tab === "unsolved") {
-      const { data: solved } = await supabase
-        .from("logiclab_user_solved_problems")
-        .select("problem_id")
-        .eq("user_id", userId)
-      const solvedIds = new Set(solved?.map((s: any) => s.problem_id) || [])
+  if (hasCompanyFilter) {
+    const resolvedComp =
+      COMPANY_CATALOG.find(
+        (c) =>
+          c.id === company ||
+          c.slug === company.toLowerCase() ||
+          c.name.toLowerCase() === company.toLowerCase()
+      ) || getCompanyByTag(company)
 
-      if (tab === "solved") {
-        filteredProblems = filteredProblems.filter((p: any) => solvedIds.has(p.id))
-      } else {
-        filteredProblems = filteredProblems.filter((p: any) => !solvedIds.has(p.id))
-      }
+    if (resolvedComp) {
+      filteredProblems = filteredProblems.filter((p: any) =>
+        isProblemAskedAtCompany(p, resolvedComp.id)
+      )
+    } else {
+      filteredProblems = filteredProblems.filter(
+        (p: any) =>
+          Array.isArray(p.tags) &&
+          p.tags.some((t: string) => t.toLowerCase() === company.toLowerCase())
+      )
+    }
+  }
+
+  const solvedIds = new Set<string>((solvedRes?.data || []).map((s: any) => s.problem_id))
+  const attemptedIds = new Set<string>((attemptedRes?.data || []).map((a: any) => a.problem_id))
+  const statsByProblem = new Map<string, { accepted: number; total: number }>()
+  for (const row of statsRes?.data || []) {
+    statsByProblem.set(row.problem_id, {
+      accepted: Number(row.accepted_submissions || 0),
+      total: Number(row.total_submissions || 0),
+    })
+  }
+
+  if (tab !== "all" && userId) {
+    if (tab === "solved") {
+      filteredProblems = filteredProblems.filter((p: any) => solvedIds.has(p.id))
+    } else if (tab === "unsolved") {
+      filteredProblems = filteredProblems.filter((p: any) => !solvedIds.has(p.id))
     } else if (tab === "attempted") {
-      const [{ data: solved }, { data: attempted }] = await Promise.all([
-        supabase.from("logiclab_user_solved_problems").select("problem_id").eq("user_id", userId),
-        supabase.from("logiclab_problem_submissions").select("problem_id").eq("user_id", userId),
-      ])
-      const solvedIds = new Set(solved?.map((s: any) => s.problem_id) || [])
-      const attemptedIds = new Set(attempted?.map((a: any) => a.problem_id) || [])
       filteredProblems = filteredProblems.filter(
         (p: any) => attemptedIds.has(p.id) && !solvedIds.has(p.id)
       )
     }
   }
 
-  const totalCount = filteredProblems.length
-  const paginated = filteredProblems.slice(offset, offset + limit)
+  const enriched: Problem[] = filteredProblems.map((p: any) => {
+    const st = statsByProblem.get(p.id)
+    const totalSubs = st?.total || 0
+    const acceptanceRate = st && totalSubs > 0 ? Math.round((st.accepted / totalSubs) * 100) : null
+    const solvedStatus = solvedIds.has(p.id)
+      ? "Accepted"
+      : attemptedIds.has(p.id)
+      ? "Attempted"
+      : null
+
+    return {
+      ...p,
+      solved_status: solvedStatus,
+      acceptance_rate: acceptanceRate,
+      total_submissions: totalSubs,
+    }
+  })
+
+  const diffRank: Record<string, number> = { Easy: 0, Medium: 1, Hard: 2 }
+  enriched.sort((a, b) => {
+    switch (sortBy) {
+      case "number-desc":
+        return (b.number || 0) - (a.number || 0)
+      case "difficulty-asc":
+        return (diffRank[a.difficulty] ?? 9) - (diffRank[b.difficulty] ?? 9) || (a.number || 0) - (b.number || 0)
+      case "difficulty-desc":
+        return (diffRank[b.difficulty] ?? -1) - (diffRank[a.difficulty] ?? -1) || (a.number || 0) - (b.number || 0)
+      case "title-asc":
+        return a.title.localeCompare(b.title)
+      case "title-desc":
+        return b.title.localeCompare(a.title)
+      case "acceptance-desc":
+        return (b.acceptance_rate ?? -1) - (a.acceptance_rate ?? -1) || (a.number || 0) - (b.number || 0)
+      case "acceptance-asc":
+        return (a.acceptance_rate ?? 999) - (b.acceptance_rate ?? 999) || (a.number || 0) - (b.number || 0)
+      case "submissions-desc":
+        return (b.total_submissions || 0) - (a.total_submissions || 0) || (a.number || 0) - (b.number || 0)
+      case "submissions-asc":
+        return (a.total_submissions || 0) - (b.total_submissions || 0) || (a.number || 0) - (b.number || 0)
+      case "number-asc":
+      default:
+        return (a.number || 0) - (b.number || 0)
+    }
+  })
+
+  const totalCount = enriched.length
+  const paginated = enriched.slice(offset, offset + limit)
   const hasMore = offset + limit < totalCount
 
   return {
-    problems: paginated as Problem[],
+    problems: paginated,
     hasMore,
     totalCount,
   }
@@ -176,6 +250,7 @@ export async function fetchLogicLabDashboardData(userId: string): Promise<LogicL
     userStatsRes,
     activityRes,
     overridesRes,
+    metaProblemsRes,
   ] = await Promise.all([
     fetchProblemsDirectClient({
       userId,
@@ -210,11 +285,33 @@ export async function fetchLogicLabDashboardData(userId: string): Promise<LogicL
       .select("activity_date")
       .eq("user_id", userId)
       .gte("activity_date", cutOffStr20Weeks),
+    supabase
+      .from("logiclab_problems")
+      .select("id, number, title, difficulty, tags"),
   ])
 
-  // Process Tags
+  // Process Tags & Unified Company / Track Counts
   const tagCounts: Record<string, number> = tagsRes.data || {}
   const allTags = Object.keys(tagCounts).sort((a, b) => a.localeCompare(b))
+  const metaProblems = (metaProblemsRes.data || []) as Array<{
+    id: string
+    number?: number | null
+    title?: string
+    difficulty?: string | null
+    tags?: string[] | null
+  }>
+
+  const companyCounts: Record<string, number> = {}
+  for (const comp of COMPANY_CATALOG) {
+    const count = metaProblems.filter((p) => isProblemAskedAtCompany(p as any, comp.id)).length
+    companyCounts[comp.name] = count
+    companyCounts[comp.id] = count
+  }
+
+  const trackProblemNumbers: Record<string, number[]> = {}
+  for (const track of PREP_TRACKS) {
+    trackProblemNumbers[track.id] = resolveTrackProblemNumbers(track, metaProblems)
+  }
 
   // Process Global Stats
   const globalStats = statsRes.data || {
@@ -335,6 +432,8 @@ export async function fetchLogicLabDashboardData(userId: string): Promise<LogicL
     globalStats,
     allTags,
     tagCounts,
+    companyCounts,
+    trackProblemNumbers,
     streakStats: { currentStreak, maxStreak },
     activityCalendar,
     initialPotd,

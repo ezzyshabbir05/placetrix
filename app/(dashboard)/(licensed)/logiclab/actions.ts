@@ -8,8 +8,8 @@ import { getCachedGlobalProblemsList, getCachedPotd, getCachedProblemExecutionDa
 import { Problem } from "./_types"
 import { validateSubmissionSecurity, getJudge0SandboxConfig } from "@/lib/sandbox/securityCheck"
 import { getLanguagePrelude } from "@/lib/generator/templateGenerator"
-import { getTrackById } from "./_constants/tracks"
-import { COMPANY_CATALOG, isProblemAskedAtCompany } from "./_constants/companies"
+import { getTrackById, resolveTrackProblemNumbers, resolveTrackProblems } from "./_constants/tracks"
+import { COMPANY_CATALOG, getCompanyByTag, isProblemAskedAtCompany, sortCompanyProblems } from "./_constants/companies"
 
 export { getCachedGlobalProblemsList, getCachedPotd, getCachedProblemExecutionData }
 
@@ -95,9 +95,7 @@ export async function getProblemDataSPA(
   if (trackId) {
     const track = getTrackById(trackId)
     if (track) {
-      const trackProblemList = track.problemNumbers
-        .map((num) => allProblems.find((p: any) => p.number === num))
-        .filter(Boolean) as any[]
+      const trackProblemList = resolveTrackProblems(track, allProblems) as any[]
       const trackIndex = trackProblemList.findIndex((p: any) => p.id === problemId)
       if (trackIndex > 0) {
         prevProblemId = trackProblemList[trackIndex - 1].id
@@ -117,9 +115,10 @@ export async function getProblemDataSPA(
   } else if (companyId) {
     const company = COMPANY_CATALOG.find((c) => c.id === companyId || c.slug === companyId)
     if (company) {
-      const companyProblemList = allProblems.filter((p: any) =>
-        isProblemAskedAtCompany(p, company.id)
-      )
+      const companyProblemList = sortCompanyProblems(
+        company.id,
+        allProblems.filter((p: any) => isProblemAskedAtCompany(p, company.id))
+      ) as any[]
       const companyIndex = companyProblemList.findIndex((p: any) => p.id === problemId)
       if (companyIndex > 0) {
         prevProblemId = companyProblemList[companyIndex - 1].id
@@ -318,6 +317,7 @@ export async function fetchProblemsInfinite({
   difficulty = "All",
   tag = "All",
   company = "All",
+  trackId,
   trackNumbers,
   sortBy = "number-asc",
 }: {
@@ -329,14 +329,26 @@ export async function fetchProblemsInfinite({
   difficulty?: string
   tag?: string
   company?: string
+  trackId?: string
   trackNumbers?: number[]
   sortBy?: string
 }): Promise<{ problems: any[]; hasMore: boolean; totalCount: number }> {
   const supabase = (await createServerClient()) as any
-  const effectiveTag = tag !== "All" ? tag : (company !== "All" ? company : "All")
 
-  // If no trackNumbers and at most one of tag or company is specified, use high-speed RPC directly
-  if ((!trackNumbers || trackNumbers.length === 0) && (tag === "All" || company === "All")) {
+  let resolvedTrackNumbers = trackNumbers
+  if (trackId && (!resolvedTrackNumbers || resolvedTrackNumbers.length === 0)) {
+    const track = getTrackById(trackId)
+    if (track) {
+      const allGlobal = await getCachedGlobalProblemsList()
+      resolvedTrackNumbers = resolveTrackProblemNumbers(track, allGlobal)
+    }
+  }
+
+  const hasCompanyFilter = Boolean(company && company !== "All")
+  const hasTrackFilter = Boolean(trackId || (resolvedTrackNumbers && resolvedTrackNumbers.length > 0))
+
+  // Use high-speed RPC directly only when neither track nor company curated mapping is involved
+  if (!hasTrackFilter && !hasCompanyFilter) {
     const { data, error } = await supabase.rpc('get_paginated_problems', {
       p_user_id: userId || null,
       p_limit: limit,
@@ -344,7 +356,7 @@ export async function fetchProblemsInfinite({
       p_search: search,
       p_tab: tab,
       p_difficulty: difficulty,
-      p_tag: effectiveTag,
+      p_tag: tag !== "All" ? tag : "All",
       p_sort_by: sortBy
     })
 
@@ -355,25 +367,19 @@ export async function fetchProblemsInfinite({
     }
   }
 
-  // Fallback query (or when filtering by track / multi-filtering)
+  // Fallback query (tracks, curated company sets, or combined filters)
   let query = supabase
     .from("logiclab_problems")
     .select("id, number, title, difficulty, tags, created_at")
 
-  if (trackNumbers && trackNumbers.length > 0) {
-    query = query.in("number", trackNumbers)
-  }
-  if (search) {
-    query = query.ilike("title", `%${search}%`)
+  if (resolvedTrackNumbers && resolvedTrackNumbers.length > 0) {
+    query = query.in("number", resolvedTrackNumbers)
   }
   if (difficulty && difficulty !== "All") {
     query = query.eq("difficulty", difficulty)
   }
   if (tag && tag !== "All") {
     query = query.contains("tags", [tag])
-  }
-  if (company && company !== "All") {
-    query = query.contains("tags", [company])
   }
 
   query = query.order("number", { ascending: sortBy !== "number-desc" })
@@ -386,6 +392,36 @@ export async function fetchProblemsInfinite({
   }
 
   let filteredProblems = rawProblems;
+
+  const cleanSearch = search.trim().toLowerCase().replace(/^#/, "");
+  if (cleanSearch) {
+    filteredProblems = filteredProblems.filter((p: any) => {
+      const matchesTitle = (p.title || "").toLowerCase().includes(cleanSearch);
+      const matchesNum = p.number != null && String(p.number).includes(cleanSearch);
+      return matchesTitle || matchesNum;
+    });
+  }
+
+  let resolvedComp: ReturnType<typeof getCompanyByTag> | undefined;
+  if (hasCompanyFilter) {
+    resolvedComp =
+      COMPANY_CATALOG.find(
+        (c) =>
+          c.id === company ||
+          c.slug === company.toLowerCase() ||
+          c.name.toLowerCase() === company.toLowerCase()
+      ) || getCompanyByTag(company);
+
+    if (resolvedComp) {
+      filteredProblems = filteredProblems.filter((p: any) =>
+        isProblemAskedAtCompany(p, resolvedComp!.id)
+      );
+    } else {
+      filteredProblems = filteredProblems.filter(
+        (p: any) => Array.isArray(p.tags) && p.tags.some((t: string) => t.toLowerCase() === company.toLowerCase())
+      );
+    }
+  }
 
   if (tab !== "all" && userId) {
     if (tab === "solved" || tab === "unsolved") {
@@ -411,6 +447,18 @@ export async function fetchProblemsInfinite({
       
       filteredProblems = filteredProblems.filter((p: any) => attemptedIds.has(p.id) && !solvedIds.has(p.id));
     }
+  }
+
+  if (resolvedTrackNumbers && resolvedTrackNumbers.length > 0 && sortBy === "number-asc") {
+    const trackOrderMap = new Map<number, number>(
+      resolvedTrackNumbers.map((num, idx) => [num, idx])
+    );
+    filteredProblems = [...filteredProblems].sort(
+      (a: any, b: any) =>
+        (trackOrderMap.get(a.number) ?? 99999) - (trackOrderMap.get(b.number) ?? 99999)
+    );
+  } else if (resolvedComp && sortBy === "number-asc") {
+    filteredProblems = sortCompanyProblems(resolvedComp.id, filteredProblems);
   }
 
   const paginatedProblems = filteredProblems.slice(offset, offset + limit);

@@ -4,9 +4,15 @@ import { fetchProblemsInfinite } from "@/app/(dashboard)/(licensed)/logiclab/act
 
 interface UseProblemListProps {
   userId: string;
+  trackId?: string | null;
+  companyId?: string | null;
 }
 
-export function useProblemList({ userId }: UseProblemListProps) {
+export function useProblemList({
+  userId,
+  trackId = null,
+  companyId = null,
+}: UseProblemListProps) {
   const [isProblemListOpen, setIsProblemListOpen] = useState(false);
   const [problemList, setProblemList] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -37,6 +43,8 @@ export function useProblemList({ userId }: UseProblemListProps) {
               difficultyFilter === "all"
                 ? "All"
                 : difficultyFilter.charAt(0).toUpperCase() + difficultyFilter.slice(1),
+            trackId: trackId || undefined,
+            company: companyId || "All",
           });
           const mapped = fresh.map((p: any) => ({
             ...p,
@@ -56,7 +64,7 @@ export function useProblemList({ userId }: UseProblemListProps) {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [isProblemListOpen, searchQuery, statusFilter, difficultyFilter, userId]);
+  }, [isProblemListOpen, searchQuery, statusFilter, difficultyFilter, userId, trackId, companyId]);
 
   const loadMoreProblems = useCallback(async () => {
     if (isNextPageLoading || !hasMoreProblems) return;
@@ -73,6 +81,8 @@ export function useProblemList({ userId }: UseProblemListProps) {
           difficultyFilter === "all"
             ? "All"
             : difficultyFilter.charAt(0).toUpperCase() + difficultyFilter.slice(1),
+        trackId: trackId || undefined,
+        company: companyId || "All",
       });
       const mappedNext = next.map((p: any) => ({
         ...p,
@@ -93,6 +103,8 @@ export function useProblemList({ userId }: UseProblemListProps) {
     searchQuery,
     statusFilter,
     difficultyFilter,
+    trackId,
+    companyId,
   ]);
 
   // Infinite scroll intersection observer
