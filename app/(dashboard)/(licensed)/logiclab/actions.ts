@@ -393,7 +393,7 @@ export async function fetchProblemsInfinite({
 
   let filteredProblems = rawProblems;
 
-  const cleanSearch = search.trim().toLowerCase().replace(/^#/, "");
+  const cleanSearch = search.trim().toLowerCase().replace(/^#\s*/, "");
   if (cleanSearch) {
     filteredProblems = filteredProblems.filter((p: any) => {
       const matchesTitle = (p.title || "").toLowerCase().includes(cleanSearch);
@@ -436,13 +436,18 @@ export async function fetchProblemsInfinite({
     } else if (tab === "attempted") {
       const [
         { data: submissions },
+        { data: dailySubmissions },
         { data: solved }
       ] = await Promise.all([
         supabase.from('logiclab_problem_submissions').select('problem_id').eq('user_id', userId),
+        supabase.from('logiclab_daily_challenge_submissions').select('problem_id').eq('user_id', userId),
         supabase.from('logiclab_user_solved_problems').select('problem_id').eq('user_id', userId)
       ]);
       
-      const attemptedIds = new Set(submissions?.map((s: any) => s.problem_id) || []);
+      const attemptedIds = new Set([
+        ...(submissions?.map((s: any) => s.problem_id) || []),
+        ...(dailySubmissions?.map((s: any) => s.problem_id) || []),
+      ]);
       const solvedIds = new Set(solved?.map((s: any) => s.problem_id) || []);
       
       filteredProblems = filteredProblems.filter((p: any) => attemptedIds.has(p.id) && !solvedIds.has(p.id));
@@ -577,6 +582,30 @@ export async function formatCodeAction(code: string, language: string): Promise<
 
 // ─── Seed & Update Problem Actions ─────────────────────────────────────────────
 
+async function revalidateProblemCaches(problemId?: string) {
+  const { revalidatePath, updateTag } = await import("next/cache");
+  const pagePaths = [
+    "/logiclab",
+    "/logiclab/admin",
+    "/logiclab/tracks",
+    "/logiclab/companies",
+  ];
+  for (const path of pagePaths) {
+    try {
+      revalidatePath(path, "page");
+    } catch {}
+  }
+
+  try {
+    updateTag("global-problems");
+    updateTag("global-tags");
+    updateTag("potd");
+    if (problemId) {
+      updateTag(`problem-exec-${problemId}`);
+    }
+  } catch {}
+}
+
 export async function seedProblemsAction(problemsPayload: any[]) {
   const profile = await getUserProfile();
   if (!profile || !Permissions.canAccessLogicLabAdmin(profile.account_type)) {
@@ -601,11 +630,7 @@ export async function seedProblemsAction(problemsPayload: any[]) {
 
   if (error) throw new Error(error.message);
 
-  const { revalidatePath } = await import("next/cache");
-  try {
-    revalidatePath("/logiclab", "page");
-    revalidatePath("/logiclab/admin", "page");
-  } catch {}
+  await revalidateProblemCaches();
 
   return { message: `Successfully seeded ${inserted.length} problems!`, inserted: inserted.length, skipped: problems.length - toInsert.length };
 }
@@ -626,13 +651,7 @@ export async function updateProblemAction(problemId: string, data: any) {
 
   if (error) throw new Error(error.message);
 
-  const { revalidatePath, revalidateTag } = await import("next/cache");
-  try {
-    revalidatePath("/logiclab", "page");
-    revalidatePath("/logiclab/admin", "page");
-    // @ts-ignore
-    revalidateTag(`problem-exec-${problemId}`);
-  } catch {}
+  await revalidateProblemCaches(problemId);
 
   return { data: updated[0] };
 }
@@ -682,13 +701,7 @@ export async function deleteProblemAction(problemId: string) {
     );
   }
 
-  const { revalidatePath, revalidateTag } = await import("next/cache");
-  try {
-    revalidatePath("/logiclab", "page");
-    revalidatePath("/logiclab/admin", "page");
-    // @ts-ignore
-    revalidateTag(`problem-exec-${problemId}`);
-  } catch {}
+  await revalidateProblemCaches(problemId);
 
   return { success: true };
 }

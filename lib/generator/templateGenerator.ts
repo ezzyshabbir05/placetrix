@@ -23,7 +23,9 @@ export type ArgType =
   | "String[]" 
   | "long" 
   | "List<Integer>" 
-  | "List<String>";
+  | "List<String>"
+  | "List<List<Integer>>"
+  | "List<List<String>>";
 
 export interface SignatureArg {
   name: string;
@@ -46,6 +48,7 @@ export function normalizeArgType(rawType: string): string {
   const t = (rawType || "").trim();
   if (t === "String") return "string";
   if (t === "String[]") return "string[]";
+  if (t === "String[][]") return "string[][]";
   if (t === "long") return "int";
   if (t === "List<Integer>") return "int[]";
   if (t === "List<String>") return "string[]";
@@ -135,6 +138,8 @@ const TYPE_MAPS: Record<string, Record<string, string>> = {
     "double[]": "number[]",
     "int[][]": "number[][]",
     "string[][]": "string[][]",
+    "char[][]": "string[][]",
+    "void": "void",
     "ListNode": "ListNode",
     "ListNode[]": "ListNode[]",
     "TreeNode": "TreeNode",
@@ -319,6 +324,15 @@ function generateJava(sig: FunctionSignature): { boilerplate: string, driver: st
       driverParsing += `                ${argName}[r][c] = sv${i};\n`;
       driverParsing += `            }\n`;
       driverParsing += `        }\n`;
+    } else if (a.type === "string[][]") {
+      driverParsing += `    vector<string> rows${i} = parseJsonArray(line);\n`;
+      driverParsing += `    vector<vector<string>> ${argName};\n`;
+      driverParsing += `    for (const string& r : rows${i}) {\n`;
+      driverParsing += `        vector<string> cols = parseJsonArray(r);\n`;
+      driverParsing += `        vector<string> rowVec;\n`;
+      driverParsing += `        for (const string& cc : cols) rowVec.push_back(parseString(cc));\n`;
+      driverParsing += `        ${argName}.push_back(rowVec);\n`;
+      driverParsing += `    }\n`;
     } else if (a.type === "char[][]") {
       driverParsing += `        String[] rows${i} = parseJsonArray(line${i});\n`;
       driverParsing += `        char[][] ${argName} = new char[rows${i}.length][];\n`;
@@ -549,7 +563,21 @@ ${usesGraphNode ? graphNodeHelper : ""}
 ${driverParsing}
             Solution sol = new Solution();
             try {
-                ${normReturnType === "void" ? `sol.${sig.name}(${argNames.join(", ")});\n                // void: print modified first arg\n                ${argNames.length > 0 ? `System.out.println("@@@LOGICLAB_RES_START@@@" + Arrays.toString(${argNames[0]}).replaceAll(" ", "") + "@@@LOGICLAB_RES_END@@@");` : `System.out.println("@@@LOGICLAB_RES_START@@@null@@@LOGICLAB_RES_END@@@");`}` : `var res = sol.${sig.name}(${argNames.join(", ")});\n${printLogic}`}
+                ${normReturnType === "void" ? (() => {
+                  if (argNames.length === 0) return `sol.${sig.name}();\n                System.out.println("@@@LOGICLAB_RES_START@@@null@@@LOGICLAB_RES_END@@@");`;
+                  const a0 = argNames[0];
+                  const t0 = normArgs[0]?.type || "";
+                  if (t0 === "int[][]") {
+                    return `sol.${sig.name}(${argNames.join(", ")});\n                System.out.println("@@@LOGICLAB_RES_START@@@" + Arrays.deepToString(${a0}).replaceAll(" ", "") + "@@@LOGICLAB_RES_END@@@");`;
+                  }
+                  if (t0 === "char[][]" || t0 === "string[][]") {
+                    return `sol.${sig.name}(${argNames.join(", ")});\n                StringBuilder _vsb = new StringBuilder("[");\n                for (int _r = 0; _r < ${a0}.length; _r++) {\n                    _vsb.append("[");\n                    for (int _c = 0; _c < ${a0}[_r].length; _c++) {\n                        _vsb.append("\\"").append(${a0}[_r][_c]).append("\\"");\n                        if (_c < ${a0}[_r].length - 1) _vsb.append(",");\n                    }\n                    _vsb.append("]");\n                    if (_r < ${a0}.length - 1) _vsb.append(",");\n                }\n                _vsb.append("]");\n                System.out.println("@@@LOGICLAB_RES_START@@@" + _vsb.toString() + "@@@LOGICLAB_RES_END@@@");`;
+                  }
+                  if (t0 === "ListNode") {
+                    return `sol.${sig.name}(${argNames.join(", ")});\n                System.out.println("@@@LOGICLAB_RES_START@@@" + listNodeToString(${a0}) + "@@@LOGICLAB_RES_END@@@");`;
+                  }
+                  return `sol.${sig.name}(${argNames.join(", ")});\n                System.out.println("@@@LOGICLAB_RES_START@@@" + Arrays.toString(${a0}).replaceAll(" ", "") + "@@@LOGICLAB_RES_END@@@");`;
+                })() : `var res = sol.${sig.name}(${argNames.join(", ")});\n${printLogic}`}
             } catch (Throwable th) {
                 System.out.println("@@@LOGICLAB_ERR_START@@@" + th.toString() + "@@@LOGICLAB_ERR_END@@@");
             }
@@ -824,6 +852,15 @@ string graphNodeToString(Node* node) {
       driverParsing += `        for (const string& c : cols) if (!c.empty()) rowVec.push_back(stoi(c));\n`;
       driverParsing += `        ${argName}.push_back(rowVec);\n`;
       driverParsing += `    }\n`;
+    } else if (a.type === "string[][]") {
+      driverParsing += `    vector<string> rows${i} = parseJsonArray(line);\n`;
+      driverParsing += `    vector<vector<string>> ${argName};\n`;
+      driverParsing += `    for (const string& r : rows${i}) {\n`;
+      driverParsing += `        vector<string> cols = parseJsonArray(r);\n`;
+      driverParsing += `        vector<string> rowVec;\n`;
+      driverParsing += `        for (const string& cc : cols) rowVec.push_back(parseString(cc));\n`;
+      driverParsing += `        ${argName}.push_back(rowVec);\n`;
+      driverParsing += `    }\n`;
     } else if (a.type === "char[][]") {
       driverParsing += `    vector<string> rows${i} = parseJsonArray(line);\n`;
       driverParsing += `    vector<vector<char>> ${argName};\n`;
@@ -906,9 +943,11 @@ ${driverParsing}
               if (argNames.length === 0) return `cout<<"@@@LOGICLAB_RES_START@@@null@@@LOGICLAB_RES_END@@@"<<endl;`;
               const firstArgType = normArgs[0]?.type || "";
               const callLine = `sol.${sig.name}(${argNames.join(", ")});`;
-              if (firstArgType === "int[][]" || firstArgType === "char[][]" || firstArgType === "string[][]") {
+              if (firstArgType === "int[][]") {
                 // 2D: print as nested JSON array
                 return `${callLine}\n            {auto& _r=${argNames[0]}; cout<<"@@@LOGICLAB_RES_START@@@["; for(size_t _ri=0;_ri<_r.size();_ri++){cout<<"["; for(size_t _ci=0;_ci<_r[_ri].size();_ci++) cout<<_r[_ri][_ci]<<(_ci==_r[_ri].size()-1?"":","); cout<<"]"<<(_ri==_r.size()-1?"":",");} cout<<"]@@@LOGICLAB_RES_END@@@"<<endl;}`;
+              } else if (firstArgType === "char[][]" || firstArgType === "string[][]") {
+                return `${callLine}\n            {auto& _r=${argNames[0]}; cout<<"@@@LOGICLAB_RES_START@@@["; for(size_t _ri=0;_ri<_r.size();_ri++){cout<<"["; for(size_t _ci=0;_ci<_r[_ri].size();_ci++) cout<<"\\""<<_r[_ri][_ci]<<"\\""<<(_ci==_r[_ri].size()-1?"":","); cout<<"]"<<(_ri==_r.size()-1?"":",");} cout<<"]@@@LOGICLAB_RES_END@@@"<<endl;}`;
               } else {
                 // 1D: flat array
                 return `${callLine}\n            {auto& _r=${argNames[0]}; cout<<"@@@LOGICLAB_RES_START@@@["; for(size_t _i=0;_i<_r.size();_i++) cout<<_r[_i]<<(_i==_r.size()-1?"":","); cout<<"]@@@LOGICLAB_RES_END@@@"<<endl;}`;
@@ -1131,6 +1170,7 @@ if __name__ == "__main__":
         sol = Solution()
         try:
             result = sol.${sig.name}(*parsed_args)
+            ${normReturnType === "void" ? `if result is None and len(parsed_args) > 0:\n                result = ${normArgs[0]?.type === "ListNode" ? "list_node_to_list(parsed_args[0])" : "parsed_args[0]"}` : ""}
             ${normReturnType === "ListNode" ? "result = list_node_to_list(result)" : ""}
             ${normReturnType === "TreeNode" ? "result = tree_node_to_list(result)" : ""}
             ${normReturnType === "Node" ? "result = graph_node_to_list(result)" : ""}
@@ -1379,6 +1419,7 @@ function run() {
             } else {
                 throw new Error("Could not find function '${sig.name}' or 'class Solution'");
             }
+            ${normReturnType === "void" ? `if (result === undefined && parsedArgs.length > 0) result = ${normArgs[0]?.type === "ListNode" ? "listNodeToArray(parsedArgs[0])" : "parsedArgs[0]"};` : ""}
             ${normReturnType === "ListNode" ? "result = listNodeToArray(result);" : ""}
             ${normReturnType === "TreeNode" ? "result = treeNodeToArray(result);" : ""}
             ${normReturnType === "Node" ? "result = graphNodeToArray(result);" : ""}

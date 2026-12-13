@@ -56,18 +56,20 @@ export default async function TrackDetailPage({
   const problemIds = orderedProblems.map((p) => p.id);
 
   // 2. Fetch candidate's solved & attempted status for these problems
-  const [solvedRes, subRes] = await Promise.all([
-    supabase
-      .from("logiclab_user_solved_problems")
-      .select("problem_id")
-      .eq("user_id", profile.id)
-      .in("problem_id", problemIds),
-    supabase
-      .from("logiclab_problem_submissions")
-      .select("problem_id, status")
-      .eq("user_id", profile.id)
-      .in("problem_id", problemIds),
-  ]);
+  const [solvedRes, subRes] = problemIds.length > 0
+    ? await Promise.all([
+        supabase
+          .from("logiclab_user_solved_problems")
+          .select("problem_id")
+          .eq("user_id", profile.id)
+          .in("problem_id", problemIds),
+        supabase
+          .from("logiclab_problem_submissions")
+          .select("problem_id, status")
+          .eq("user_id", profile.id)
+          .in("problem_id", problemIds),
+      ])
+    : [{ data: [] }, { data: [] }];
 
   const solvedIdSet = new Set<string>((solvedRes.data || []).map((r: any) => r.problem_id));
   const attemptedIdSet = new Set<string>();

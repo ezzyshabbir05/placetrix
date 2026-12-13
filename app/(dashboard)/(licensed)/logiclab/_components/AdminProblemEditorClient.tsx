@@ -55,17 +55,23 @@ const LANGUAGES = [
 const SIGNATURE_TYPES = [
   "int",
   "int[]",
+  "int[][]",
   "long",
   "double",
   "boolean",
   "String",
   "String[]",
+  "char[][]",
   "List<Integer>",
   "List<String>",
+  "List<List<Integer>>",
+  "List<List<String>>",
   "ListNode",
   "TreeNode",
   "Node",
 ]
+
+const RETURN_SIGNATURE_TYPES = [...SIGNATURE_TYPES, "void"]
 
 const DEFAULT_BOILERPLATES: Record<string, string> = {
   "71": `from typing import List\n\nclass Solution:\n    def solve(self, nums: List[int]) -> int:\n        # Write your code here\n        pass\n`,
@@ -885,7 +891,7 @@ export function AdminProblemEditorClient({
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {SIGNATURE_TYPES.map((t) => (
+                            {RETURN_SIGNATURE_TYPES.map((t) => (
                               <SelectItem key={t} value={t} className="text-xs font-mono">{t}</SelectItem>
                             ))}
                           </SelectContent>

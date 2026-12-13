@@ -108,7 +108,7 @@ export function TrackProblemListClient({
   }, [problems]);
 
   const filteredProblems = useMemo(() => {
-    const cleanQuery = search.trim().toLowerCase().replace(/^#/, "");
+    const cleanQuery = search.trim().toLowerCase().replace(/^#\s*/, "");
 
     return problems.filter((p) => {
       if (difficulty !== "All" && p.difficulty !== difficulty) return false;
